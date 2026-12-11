@@ -74,7 +74,10 @@ jobs:
           python-version: "3.11"
 
       - name: doctor
-        run: cli/hpp doctor || true  # hermes/git 缺失不阻断,只报状态
+        # Required checks (Python, repo checkout) fail the job; optional ones
+        # (hermes CLI, skills dir) are reported as "–" and do not. No `|| true`:
+        # it used to swallow the required checks too.
+        run: cli/hpp doctor
 
       - name: init + validate + audit roundtrip
         run: |
@@ -232,3 +235,55 @@ jobs:
 
       - name: Check claimed counts, version and frontmatter
         run: python scripts/check_docs_consistency.py
+
+  behavior-replay:
+    name: Behavior Replay (recorded agent output)
+    runs-on: ubuntu-latest
+    env:
+      # Flip to "true" once tests/recordings/ is committed. From then on a
+      # missing or stale recording set fails the build instead of warning.
+      REQUIRE_BEHAVIOR_EVIDENCE: "false"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      # Replay costs nothing and calls no model: it re-judges answers a real
+      # agent gave earlier (see behavioral-regression.yml, which records them).
+      # The schema check proves the suite is well-formed; this proves the
+      # recorded behaviour still satisfies it.
+      - name: Replay and judge
+        run: |
+          set -eu
+          if [ ! -f tests/recordings/MANIFEST.json ]; then
+            msg="tests/recordings/MANIFEST.json not found: no recorded agent output was judged, so behaviour is UNVERIFIED in this build."
+            {
+              echo "### ⚠️ Behavior replay: nothing to replay"
+              echo ""
+              echo "$msg"
+              echo ""
+              echo "Run the **behavioral-regression** workflow, download its \`behavior-recordings\` artifact into \`tests/recordings/\`, commit it, then set \`REQUIRE_BEHAVIOR_EVIDENCE: \"true\"\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            if [ "$REQUIRE_BEHAVIOR_EVIDENCE" = "true" ]; then
+              echo "::error title=Behavior unverified::$msg"
+              exit 1
+            fi
+            echo "::warning title=Behavior unverified::$msg"
+            exit 0
+          fi
+          python scripts/run_regression.py --backend replay \
+            --recordings tests/recordings --require-manifest \
+            --report BEHAVIOR_REPORT.md --json BEHAVIOR_REPORT.json
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: behavior-replay-report
+          path: |
+            BEHAVIOR_REPORT.md
+            BEHAVIOR_REPORT.json
+          if-no-files-found: ignore

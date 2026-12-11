@@ -329,11 +329,62 @@ def backend_anthropic(prompt: str, args) -> tuple[str, str | None]:
         return "", f"unexpected response shape: {json.dumps(data)[:300]}"
 
 
+MANIFEST = "MANIFEST.json"
+
+
+def _sha256(text: str) -> str:
+    import hashlib
+    return hashlib.sha256((text or "").encode("utf-8")).hexdigest()
+
+
+def load_manifest(recordings: Path):
+    """The provenance file written by --record, or None if there is none."""
+    p = Path(recordings).expanduser() / MANIFEST
+    if not p.is_file():
+        return None
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def update_manifest(record_dir: Path, args, recorded: dict) -> None:
+    """Merge this run's provenance into <record_dir>/MANIFEST.json.
+
+    A recording without provenance cannot be told apart from a hand-written
+    answer, and cannot be told to be stale. So each entry stores the sha256 of
+    the prompt it answered, plus which backend/model/system prompt produced it.
+    Merging (rather than overwriting) keeps entries recorded by an earlier
+    `--only` run.
+    """
+    record_dir = Path(record_dir).expanduser()
+    data = load_manifest(record_dir) or {"entries": {}}
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for eid, prompt in recorded.items():
+        data["entries"][eid] = {
+            "prompt_sha256": _sha256(prompt),
+            "backend": args.backend,
+            "model": args.model or "",
+            "system_file": args.system_file or "",
+            "system_sha256": _sha256(args.system_text) if args.system_text else "",
+            "recorded_at": stamp,
+        }
+    data["updated"] = stamp
+    (record_dir / MANIFEST).write_text(
+        json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
 def backend_replay(prompt: str, args, entry_id: str = "") -> tuple[str, str | None]:
     """Re-judge a recorded run. Never invents an answer for a missing recording."""
     if not args.recordings:
         return "", "--recordings is required for --backend replay"
     base = Path(args.recordings).expanduser()
+    manifest = getattr(args, "manifest", None)
+    if manifest is not None:
+        meta = (manifest.get("entries") or {}).get(entry_id)
+        if meta is None:
+            return "", f"'{entry_id}' is not in {MANIFEST} (recorded without provenance)"
+        if meta.get("prompt_sha256") != _sha256(prompt):
+            # The prompt was edited after this answer was recorded: re-judging
+            # the old answer would "verify" a question nobody asked.
+            return "", f"stale recording: prompt of '{entry_id}' changed since {meta.get('recorded_at', '?')}"
     for name in (f"{entry_id}.txt", f"{entry_id}.json"):
         p = base / name
         if not p.is_file():
@@ -369,6 +420,17 @@ def write_report(path: Path, results: list[dict], args, started: str) -> None:
     ]
     if args.system_file:
         lines.append(f"**System prompt**: `{args.system_file}`")
+    manifest = getattr(args, "manifest", None)
+    if args.backend == "replay":
+        if manifest:
+            origins = sorted({f"{m.get('backend')}/{m.get('model') or '?'}"
+                              for m in (manifest.get("entries") or {}).values()})
+            lines.append(f"**Recordings**: `{args.recordings}` — produced by "
+                         + ", ".join(f"`{o}`" for o in origins)
+                         + f", last updated {manifest.get('updated', '?')}")
+        else:
+            lines.append(f"**Recordings**: `{args.recordings}` — ⚠️ no {MANIFEST}: "
+                         "origin unknown, staleness not checked")
     lines += [
         "",
         "> **Scope: prompts were executed.** Each entry was sent to the backend and",
@@ -459,6 +521,9 @@ def main() -> int:
     p.add_argument("--system-file", default="", help="file whose text becomes the system prompt")
     p.add_argument("--recordings", default="", help="directory of recorded outputs (replay/record)")
     p.add_argument("--record", default="", help="save each backend output here for later replay")
+    p.add_argument("--require-manifest", action="store_true",
+                   help="replay: fail closed unless the recordings carry a MANIFEST.json "
+                        "(provenance + prompt hashes); used by CI")
     p.add_argument("--only", default="", help="substring filter on entry id")
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--timeout", type=int, default=120)
@@ -507,10 +572,23 @@ def main() -> int:
     if args.record:
         Path(args.record).expanduser().mkdir(parents=True, exist_ok=True)
 
+    args.manifest = None
+    if args.backend == "replay" and args.recordings:
+        try:
+            args.manifest = load_manifest(Path(args.recordings))
+        except (OSError, json.JSONDecodeError) as e:
+            print(f"unreadable {MANIFEST}: {e}", file=sys.stderr)
+            return 2
+        if args.manifest is None and args.require_manifest:
+            print(f"--require-manifest: no {MANIFEST} in {args.recordings} — "
+                  "these recordings have no provenance, refusing to judge them", file=sys.stderr)
+            return 2
+
     started = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     print(f"=== behavioral regression: {len(entries)} prompt(s), backend={args.backend} ===")
 
     results = []
+    recorded = {}
     for i, entry in enumerate(entries, 1):
         eid = entry.get("id", f"entry-{i}")
         print(f"[{i}/{len(entries)}] {eid} ... ", end="", flush=True)
@@ -541,8 +619,9 @@ def main() -> int:
                 "missing_assertions": entry.get("assertions") or [],
                 "forbidden_hits": [],
             }
-        if args.record and output:
+        if args.record and output and not err:
             (Path(args.record).expanduser() / f"{eid}.txt").write_text(output, encoding="utf-8")
+            recorded[eid] = entry["prompt"]
 
         results.append({
             "id": eid,
@@ -553,6 +632,9 @@ def main() -> int:
             "output": output,
         })
         print(verdict["verdict"])
+
+    if args.record and recorded:
+        update_manifest(Path(args.record), args, recorded)
 
     counts = {v: sum(1 for r in results if r["verdict"] == v)
               for v in (PASS, FAIL, INCONCLUSIVE)}

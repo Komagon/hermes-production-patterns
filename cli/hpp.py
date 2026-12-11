@@ -957,19 +957,28 @@ def cmd_audit(args) -> int:
 
 
 def cmd_doctor(args) -> int:
-    ok = True
-    rows = []
+    """
+    Environment diagnostics.
 
-    def check(label, cond, detail=""):
-        nonlocal ok
-        rows.append((label, cond, detail))
-        if not cond:
-            ok = False
+    Two kinds of check, because conflating them is what forced CI to run
+    `hpp doctor || true` — and `|| true` also swallowed the checks that matter:
 
-    import platform
+      required   without it hpp itself cannot work (Python, the repo checkout).
+                 A miss is ✗ and the exit code is 1.
+      optional   only needed for some workflows (a Hermes host, git, PyYAML).
+                 A miss is reported as `–` and does not fail, unless --strict
+                 (use --strict on the machine that actually runs your agents).
+    """
+    strict = getattr(args, "strict", False)
+    rows = []  # (label, ok, required, detail)
+
+    def check(label, cond, detail="", required=False):
+        rows.append((label, bool(cond), required or strict, detail))
+
     v = sys.version_info
-    check("Python", v >= (3, 9), f"{v.major}.{v.minor}.{v.micro} (need >=3.9)")
-    check("HPP repo", (HPP_ROOT / "conventions").is_dir(), str(HPP_ROOT))
+    check("Python", v >= (3, 9), f"{v.major}.{v.minor}.{v.micro} (need >=3.9)", required=True)
+    check("HPP repo", (HPP_ROOT / "conventions").is_dir() and (HPP_ROOT / "starter-kits").is_dir(),
+          str(HPP_ROOT), required=True)
     hermes = shutil.which("hermes")
     check("hermes CLI", hermes is not None, hermes or "not on PATH (kits still usable)")
     git = shutil.which("git")
@@ -983,11 +992,18 @@ def cmd_doctor(args) -> int:
         check("PyYAML", False, "pip install pyyaml (only needed for yaml validation)")
 
     width = max(len(r[0]) for r in rows)
-    for label, cond, detail in rows:
-        mark = "✓" if cond else "✗"
+    failed = [r for r in rows if r[2] and not r[1]]
+    skipped = [r for r in rows if not r[2] and not r[1]]
+    for label, ok_, required, detail in rows:
+        mark = "✓" if ok_ else ("✗" if required else "–")
         print(f"{mark} {label:<{width}}  {detail}")
-    print("\ndoctor: " + ("PASS" if ok else "FAIL"))
-    return 0 if ok else 1
+    if failed:
+        print(f"\ndoctor: FAIL ({len(failed)} required check(s) failed"
+              + (", --strict" if strict else "") + ")")
+        return 1
+    note = f" ({len(skipped)} optional missing — run with --strict on an agent host)" if skipped else ""
+    print(f"\ndoctor: PASS{note}")
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -1021,6 +1037,8 @@ def main(argv=None) -> int:
     p.set_defaults(fn=cmd_audit)
 
     p = sub.add_parser("doctor", help="environment diagnostics")
+    p.add_argument("--strict", action="store_true",
+                   help="treat optional checks (hermes, git, skills dir, PyYAML) as required")
     p.set_defaults(fn=cmd_doctor)
 
     args = ap.parse_args(argv)

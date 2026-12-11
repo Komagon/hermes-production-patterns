@@ -110,7 +110,10 @@ jobs:
           LIMIT: ${{ inputs.limit }}
         run: |
           set -eu
+          # --record keeps every answer plus MANIFEST.json (backend, model,
+          # prompt hashes) so the default CI can replay them for free.
           args="--backend $BACKEND --system-file AGENTS.md \
+            --record tests/recordings \
             --report BEHAVIOR_REPORT.md --json BEHAVIOR_REPORT.json"
           if [ -n "$MODEL" ]; then args="$args --model $MODEL"; fi
           if [ -n "${LIMIT:-}" ] && [ "$LIMIT" != "0" ]; then args="$args --limit $LIMIT"; fi
@@ -140,6 +143,14 @@ jobs:
           else
             echo "No behavior report was produced." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Upload recordings (commit these to tests/recordings/)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: behavior-recordings
+          path: tests/recordings/
+          if-no-files-found: warn
 
       - name: Upload report
         if: always()

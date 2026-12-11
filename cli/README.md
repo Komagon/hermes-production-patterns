@@ -74,13 +74,21 @@ Recommended:
 ### hpp doctor — 环境诊断
 
 ```bash
-hpp doctor
+hpp doctor            # CI / 开发机:只有必需项失败才退出 1
+hpp doctor --strict   # 跑 agent 的那台机器:可选项也算必需
 ```
 
-检查:Python 版本、HPP 仓库完整性、hermes/git 可用性、Hermes skills 目录、PyYAML。
+检查分两类:
+
+| 类别 | 检查项 | 缺失时 |
+|:---|:---|:---|
+| 必需 | Python ≥ 3.9、HPP 仓库完整(`conventions/` + `starter-kits/`) | `✗`,退出码 1 |
+| 可选 | hermes CLI、git、`~/.hermes/skills`、PyYAML | `–`,不失败;`--strict` 下变 `✗` |
+
+CI 里不要再写 `hpp doctor || true`:它会把必需项的失败一起吞掉。
 
 ## 设计约定
 
 - 纯 stdlib,零依赖(PyYAML 可选,仅影响 validate 的 yaml 检查)
 - 只读写用户指定的目标目录;`hpp add` 对已存在文件跳过不覆盖
-- 审计证据来自文件名与文件内容的关键词匹配——保守判定,误报无害,漏报可见
+- 审计证据来自解析产物(STATE.md 段落、运行记录、schema、测试),不认关键词;判定标准见 `audit/scoring/readiness-score.md`

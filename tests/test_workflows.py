@@ -105,3 +105,37 @@ def test_reusable_workflow_pins_the_current_release(root):
         f"package.json is {version} but readiness-gate.yml pins {stale}; "
         f"callers would get the old action"
     )
+
+
+
+def test_no_workflow_swallows_a_failure(root):
+    """`cmd || true` turns every failure of cmd green, including the real ones.
+
+    Deliberate status capture (`set +e` ... `status=$?` ... `exit "$status"`)
+    is fine; this only bans the unconditional mask.
+    """
+    import re
+    offenders = []
+    for path in sorted((root / ".github").rglob("*.yml")):
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            code = line.split("#", 1)[0]
+            if re.search(r"\|\|\s*(true|:)\s*$", code) or "continue-on-error: true" in code:
+                offenders.append(f"{path.relative_to(root)}:{n}: {line.strip()}")
+    assert not offenders, "\n".join(offenders)
+
+
+def test_default_ci_replays_recorded_behaviour(root):
+    """Behaviour evidence must be judged on every push, not only weekly."""
+    data = _load(root / WORKFLOW_DIR / "ci.yml")
+    job = data["jobs"]["behavior-replay"]
+    script = "\n".join(s.get("run", "") for s in job["steps"])
+    assert "--backend replay" in script
+    assert "--require-manifest" in script
+    assert "REQUIRE_BEHAVIOR_EVIDENCE" in job["env"]
+
+
+def test_weekly_regression_records_what_it_ran(root):
+    data = _load(root / WORKFLOW_DIR / "behavioral-regression.yml")
+    steps = data["jobs"]["run"]["steps"]
+    assert any("--record tests/recordings" in s.get("run", "") for s in steps)
+    assert any(s.get("with", {}).get("name") == "behavior-recordings" for s in steps)
