@@ -88,6 +88,20 @@ jobs:
           cli/hpp add maker-checker /tmp/smoke-agent
           cli/hpp audit /tmp/smoke-agent
 
+      # The README install path, end to end. --verify re-scans the target with
+      # Hermes' discovery rules (directory per skill, SKILL.md inside, name ==
+      # directory), so a layout Hermes cannot index fails here, not for users.
+      - name: install as Hermes skills + verify discovery
+        run: |
+          set -e
+          target=/tmp/hermes-home/skills/hermes-production-patterns
+          cli/hpp install --target "$target"
+          cli/hpp install --verify --target "$target"
+          expected=$(ls conventions/*.md | wc -l)
+          found=$(find "$target" -mindepth 2 -maxdepth 2 -name SKILL.md | wc -l)
+          test "$found" -eq "$expected" || { echo "::error::expected $expected skills, found $found"; exit 1; }
+          cli/hpp install --target "$target"   # re-install must be a no-op
+
       - name: starter-kits contract (6 kits, each with README)
         shell: python
         run: |

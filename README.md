@@ -383,35 +383,34 @@ python examples/minimal-demo/demo_cron.py
 
 ### 1. 把模式装进你的 Hermes
 
-所有 `conventions/` 文件已包含 Hermes Skill 标准的 YAML frontmatter，可直接安装：
+Hermes 只认「一个技能一个目录、目录里放 `SKILL.md`」(`~/.hermes/skills/<分类>/<技能名>/SKILL.md`)。把 `conventions/*.md` 平铺复制进去,Hermes 一个技能都不会索引。用 `hpp install` 生成正确的结构:
 
 ```bash
-# clone 项目
 git clone https://github.com/Komagon/hermes-production-patterns.git
 cd hermes-production-patterns
 
-# 一键复制 conventions 到 Hermes skills 目录（保持各自独立子目录）
-mkdir -p ~/.hermes/skills/hermes-production-patterns
-cp -r conventions/* ~/.hermes/skills/hermes-production-patterns/
-cp -r templates/ ~/.hermes/skills/hermes-production-patterns/
-cp AGENTS.md ~/.hermes/skills/hermes-production-patterns/
+cli/hpp install            # → ~/.hermes/skills/hermes-production-patterns/<name>/SKILL.md
+cli/hpp install --verify   # 按 Hermes 的规则重新扫描,列出能被发现的 /技能
 ```
 
-安装后重新加载 Hermes（新会话自动生效，当前会话运行 `/reload-skills`），然后即可用 `/skill` 加载：
+```powershell
+# Windows (PowerShell)
+python cli\hpp.py install
+python cli\hpp.py install --verify
+```
+
+- 只装一部分:`cli/hpp install --only maker-checker,state-file-pattern`(`scripts/doctor.py` 的推荐报告会直接给出这条命令)
+- 公约引用的数据文件(如 `state-schema.json`)放进对应技能的 `references/`
+- 重复安装是安全的:你改过的 `SKILL.md` 不会被覆盖(会拒绝并提示,`--force` 才覆盖);`--dry-run` 先看会写什么;`--uninstall` 只删 hpp 写入且未改动的文件
+- **用过旧安装方式?** `--verify` 会把 `~/.hermes/skills/hermes-production-patterns/*.md` 这类平铺文件标出来,删掉即可
+
+安装后重新加载 Hermes(新会话自动生效,当前会话运行 `/reload-skills`),然后用技能名作斜杠命令:
 
 ```bash
 # 在 Hermes 会话中
 /reload-skills
-/skill maker-checker    # 加载 Maker/Checker 公约
-/skill state-file-pattern  # 加载状态管理公约
-```
-
-```powershell
-# Windows (PowerShell) 同样操作
-New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\.hermes\skills\hermes-production-patterns"
-Copy-Item -Recurse -Path conventions\* -Destination "$env:USERPROFILE\.hermes\skills\hermes-production-patterns\"
-Copy-Item -Recurse -Path templates\* -Destination "$env:USERPROFILE\.hermes\skills\hermes-production-patterns\templates\"
-Copy-Item AGENTS.md -Destination "$env:USERPROFILE\.hermes\skills\hermes-production-patterns\"
+/maker-checker        # 加载 Maker/Checker 公约
+/state-file-pattern   # 加载状态管理公约
 ```
 
 ### 2. 用模板创建你的第一个技能
@@ -424,8 +423,8 @@ cp templates/SKILL.md.template ~/.hermes/skills/my-skill/SKILL.md
 
 ```powershell
 # Windows (PowerShell)
-New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\AppData\Local\hermes\skills\my-skill"
-Copy-Item templates\SKILL.md.template "$env:USERPROFILE\AppData\Local\hermes\skills\my-skill\SKILL.md"
+New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\.hermes\skills\my-skill"
+Copy-Item templates\SKILL.md.template "$env:USERPROFILE\.hermes\skills\my-skill\SKILL.md"
 ```
 
 ### 3. 为你的 Cron 任务添加 STATE.md

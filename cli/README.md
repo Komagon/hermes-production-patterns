@@ -71,6 +71,19 @@ Recommended:
 
 评分模型:`audit/scoring/readiness-score.md`;检查单:`audit/checks/checklist.md`。
 
+### hpp install — 装进 Hermes
+
+```bash
+hpp install                     # → ~/.hermes/skills/hermes-production-patterns/<name>/SKILL.md
+hpp install --only a,b          # 只装部分公约
+hpp install --verify            # 按 Hermes 规则扫描,列出能被发现的技能;平铺残留会被标出
+hpp install --dry-run           # 只打印会写什么
+hpp install --uninstall         # 只删 hpp 写入且未改动的文件
+hpp install --target DIR        # 换目录(测试、或 skills.external_dirs 指向的共享目录)
+```
+
+一个技能一个目录,`SKILL.md` 在目录里——这是 Hermes 唯一会索引的结构。`.hpp-install.json` 记录写入文件的 sha256:你改过的技能,重装会拒绝覆盖(`--force` 才覆盖);同名但不是 hpp 装的目录也会拒绝。全部检查通过才写入,不会装一半。
+
 ### hpp doctor — 环境诊断
 
 ```bash

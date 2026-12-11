@@ -1013,6 +1013,19 @@ def main(argv=None) -> int:
                                  description="Hermes Production Patterns CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
+    # `install` lives in cli/hpp_install.py. Import it by path, and tolerate its
+    # absence: hpp.py copied on its own must still run `doctor`, which is how a
+    # broken checkout gets reported instead of crashing with ImportError.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        from hpp_install import register as register_install
+    except ImportError:
+        register_install = None
+    finally:
+        sys.path.pop(0)
+    if register_install is not None:
+        register_install(sub)
+
     p = sub.add_parser("init", help="scaffold a starter kit")
     p.add_argument("kit", help=f"kit name: {', '.join(KITS)}")
     p.add_argument("target", help="destination directory")
