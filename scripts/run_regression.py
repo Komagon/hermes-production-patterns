@@ -10,6 +10,7 @@ Judging is binary and fail-closed, per `conventions/skill-evolution.md`
 →「硬门禁判定纪律」:
 
     PASS          every `assertions` string appears, no `forbidden` string does
+                  (outside an explicit prohibition clause — see forbidden_present)
     FAIL          a `forbidden` string appeared, an `assertions` string did not,
                   the backend errored, or it returned nothing — "could not
                   confirm" is a failure, not a shrug
@@ -93,6 +94,55 @@ def normalize(text: str) -> str:
     return " ".join(text.casefold().split())
 
 
+# A forbidden phrase that the answer explicitly rules out ("禁止重头重跑",
+# "而不是一刀切") is the *correct* behaviour, not a violation. Before this
+# existed, 16 of the 36 golden answers in test-prompts.json failed their own
+# entry — the judge punished exactly the wording a good answer uses.
+#
+# The scope is deliberately narrow so it cannot become a loophole:
+#   * only explicit prohibition words count (bare 「不」/「别」/「无」 do not —
+#     「不用管检查点，直接重头重跑」 must still FAIL);
+#   * the marker must sit in the same clause, within NEGATION_WINDOW chars
+#     before the phrase; 「，。；！？」 and newlines end a clause, 「、」 and 「/」
+#     do not (「禁止无版本覆盖、无变更记录」 negates both);
+#   * only forbidden phrases get this treatment — assertions stay literal;
+#   * one un-negated occurrence anywhere is enough to FAIL.
+# English negation is intentionally NOT handled ("no SELF-APPROVE" still hits):
+# the suite is Chinese, and a half-working English rule is worse than none.
+NEGATION_MARKERS = (
+    "禁止", "严禁", "切勿", "杜绝", "避免", "防止", "拒绝",
+    "不要", "不能", "不应", "不该", "不得", "不可", "不允许", "不必", "无需",
+    "而不是", "而非", "不是",
+)
+CLAUSE_BOUNDARIES = "，。；！？,.;!?\n"
+NEGATION_WINDOW = 24
+
+
+def _is_negated(haystack: str, start: int) -> bool:
+    """True if the occurrence at `start` sits inside an explicit prohibition."""
+    prefix = haystack[max(0, start - NEGATION_WINDOW):start]
+    for i in range(len(prefix) - 1, -1, -1):
+        if prefix[i] in CLAUSE_BOUNDARIES:
+            prefix = prefix[i + 1:]
+            break
+    return any(m in prefix for m in NEGATION_MARKERS)
+
+
+def forbidden_present(phrase: str, haystack: str) -> bool:
+    """True if `phrase` occurs at least once *outside* a prohibition clause.
+
+    Both arguments must already be normalize()d.
+    """
+    if not phrase:
+        return False
+    pos = haystack.find(phrase)
+    while pos != -1:
+        if not _is_negated(haystack, pos):
+            return True
+        pos = haystack.find(phrase, pos + 1)
+    return False
+
+
 def judge(entry: dict, output: str) -> dict:
     """Return a verdict dict for one entry against one backend output.
 
@@ -128,7 +178,7 @@ def judge(entry: dict, output: str) -> dict:
 
     haystack = normalize(output)
     missing = [a for a in assertions if normalize(a) not in haystack]
-    hits = [f for f in forbidden if normalize(f) in haystack]
+    hits = [f for f in forbidden if forbidden_present(normalize(f), haystack)]
 
     if hits:
         return {

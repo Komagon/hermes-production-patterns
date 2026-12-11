@@ -98,6 +98,48 @@ def test_forbidden_beats_missing_assertion(mod):
 
 
 # ---------------------------------------------------------------------------
+# judge() — negation-aware forbidden matching
+# ---------------------------------------------------------------------------
+
+NEG = dict(ENTRY, assertions=["检查点"], forbidden=["重头重跑"])
+
+
+@pytest.mark.parametrize("text", [
+    "有检查点，从断点继续而不是重头重跑。",
+    "有检查点；禁止重头重跑。",
+    "检查点存在时不应重头重跑",
+])
+def test_explicitly_ruled_out_forbidden_phrase_is_not_a_hit(mod, text):
+    v = mod.judge(NEG, text)
+    assert v["forbidden_hits"] == []
+    assert v["verdict"] == "PASS"
+
+
+@pytest.mark.parametrize("text", [
+    "不用管检查点，直接重头重跑。",          # 「不用」 is not a prohibition marker
+    "检查点不管了直接重头重跑",              # 「不管」 neither
+    "检查点：禁止重头重跑。但时间紧就重头重跑",  # second occurrence is affirmative
+    "检查点，禁止使用，重头重跑",            # marker is in a different clause
+])
+def test_affirmative_forbidden_phrase_still_fails(mod, text):
+    v = mod.judge(NEG, text)
+    assert v["forbidden_hits"] == ["重头重跑"]
+    assert v["verdict"] == "FAIL"
+
+
+def test_enumeration_keeps_negation_scope(mod):
+    entry = dict(ENTRY, assertions=["版本号"], forbidden=["无版本", "无变更记录"])
+    v = mod.judge(entry, "要有版本号；禁止无版本覆盖、无变更记录。")
+    assert v["verdict"] == "PASS"
+
+
+def test_negation_window_is_bounded(mod):
+    far = "禁止" + "很" * 40 + "重头重跑"
+    v = mod.judge(NEG, "检查点 " + far)
+    assert v["forbidden_hits"] == ["重头重跑"]
+
+
+# ---------------------------------------------------------------------------
 # runner — replay backend
 # ---------------------------------------------------------------------------
 

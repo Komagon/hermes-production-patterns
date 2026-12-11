@@ -62,6 +62,13 @@
 
 运行 `python scripts/check_test_suite.py` 验证格式正确（**只校验 schema，不跑模型**；行为验证需手动跑）。
 
+新条目还必须过 **golden 自检**（`tests/test_golden_self_check.py`，CI 的 Unit Tests 里自动跑）：
+
+- 你写的 `expected` 喂给判定器必须是 `PASS`——标准答案过不了自己的条目，说明 `assertions`/`forbidden` 写错了，不是模型的问题；
+- 「包含全部 assertions、但**肯定地推荐**某个 forbidden 行为」的答案必须是 `FAIL`。
+
+判定器会把明确禁止语境里的 forbidden 短语视为正确表述（如「禁止重头重跑」「而不是一刀切」）：禁止词必须在同一分句内、且位于短语前 24 字以内；「不用」「不管」这类不算。所以 `expected` 可以、也应该用「禁止 X」的写法，但不要拿放宽判定器来让测试变绿。
+
 **真的跑一遍**（改完公约后推荐，尤其是改了 `assertions` 判定口径时）：
 
 ```bash
