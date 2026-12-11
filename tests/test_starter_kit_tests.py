@@ -13,11 +13,12 @@ import pytest
 
 KIT_TESTS = [
     ("cron-production", "tests/test_budget_guard.py"),
+    ("cron-production", "tests/test_idempotency.py"),
     ("maker-checker", "tests/test_handoff.py"),
 ]
 
 
-@pytest.mark.parametrize("kit,test", KIT_TESTS, ids=[k for k, _ in KIT_TESTS])
+@pytest.mark.parametrize("kit,test", KIT_TESTS, ids=[f"{k}::{t}" for k, t in KIT_TESTS])
 def test_kit_tests_pass(root, kit, test):
     kit_dir = root / "starter-kits" / kit
     assert (kit_dir / test).is_file()
