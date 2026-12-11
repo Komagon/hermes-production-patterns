@@ -1,3 +1,9 @@
+"""Publish GitHub releases from CHANGELOG.md.
+
+`main()` builds its --help text from this docstring; without it `__doc__` is
+None and every invocation crashed, including the release workflow's.
+"""
+
 import argparse
 import re
 import shutil
