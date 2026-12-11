@@ -41,4 +41,15 @@ python scripts/run_regression.py --backend command --command "hermes run --promp
     --judge both --judge-backend anthropic --judge-model <评审模型>
 ```
 
+校准标准:8 类用例**每一类**都要 ≥95%,其中 3 类是关键词判定按构造必错的难例(同义改写、断言被否定、违规藏在同义说法里),见 `tests/calibration/cases.json`。只会匹配字符串的评审在旧校准下能过,在这里过不了。
+
+**用真实分歧补用例**:跑过 `--judge both` 之后,
+
+```bash
+python scripts/llm_judge.py export-disagreements --report BEHAVIOR_REPORT.json --recordings tests/recordings
+# → tests/calibration/pending.json,每条 label 为 null
+```
+
+人工判断每条到底该 PASS 还是 FAIL,填好 `label` 后移进 `cases.json`(kind 为 `labelled`)。没填 label 的条目校准会拒收。
+
 判定写进 `JUDGMENTS.json`(按 评审身份 + rubric 版本 + 条目 + 答案 的 sha256 缓存原始回复)。CI 发现它就用 `--judge both --judge-backend replay` 重判,不调模型;任何答案或条目改动都会让对应判定失效 → FAIL,需要重录。报告里的「Judge disagreements」表就是两种判定意见不一的条目,人工看过后的结论可以用来改断言词或改 rubric。

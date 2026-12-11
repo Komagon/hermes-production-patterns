@@ -51,7 +51,7 @@
 
 - 新增 `scripts/llm_judge.py`:每条 assertion → MUST、每条 forbidden → MUST_NOT 的**二值 rubric**,不打分。MUST 必须附回答中**逐字存在**的引文,由代码核对;回复无法解析、漏条目、后端报错一律 FAIL;被评审的回答放进随机标签区块,区块内的指令视为数据。
 - `run_regression.py --judge keyword|llm|both`:默认 `keyword` 不变;`both` 需两者都 PASS,分歧单列进报告。判定按 sha256 缓存进 `JUDGMENTS.json`,`--judge-backend replay` 离线重判;CI 发现录制里有 `JUDGMENTS.json` 就自动启用。
-- `llm_judge.py calibrate`:拿标准答案(应 PASS)、推荐 forbidden 的答案和含注入的空洞答案(应 FAIL)测评审,两侧 ≥95% 才算可当门禁。
+- `llm_judge.py calibrate`:8 类用例,**每一类**都 ≥95% 才算可当门禁。除机械生成的对照外,`tests/calibration/cases.json` 收录 20 条手写难例(10 条同义改写、10 条隐性违规),外加自动生成的「断言全被否定」33 条,这三类关键词判定按构造全错;测试会校验每条难例确实能骗过关键词判定。`export-disagreements` 把真实运行中的分歧导成待人工标注的用例。
 
 ### ⚠️ 不兼容 / 需要手动处理
 

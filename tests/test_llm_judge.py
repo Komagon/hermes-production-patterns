@@ -105,8 +105,22 @@ def test_cache_key_changes_with_answer_rubric_and_judge():
     assert k != lj.cache_key("a/m", dict(ENTRY, forbidden=["自审通过"]), ANSWER)
 
 
-def _fake_judge(behaviour):
-    """A judge that reads its own prompt, so calibration can be exercised offline."""
+def _suite(root):
+    return json.loads((root / "test-prompts.json").read_text(encoding="utf-8"))
+
+
+def _cases_path(root):
+    return root / "tests" / "calibration" / "cases.json"
+
+
+def _all_cases(root):
+    extra, problems = lj.load_cases(_cases_path(root), _suite(root))
+    assert problems == []
+    return lj.calibration_cases(_suite(root), extra)
+
+
+def _fake(behaviour, labels=None):
+    """Offline judges: `oracle` knows the right answer, `keywordish` only matches strings."""
     import re
 
     def call(prompt, system):
@@ -115,30 +129,89 @@ def _fake_judge(behaviour):
         crit = re.findall(r"^- (\w+) \[(MUST|MUST_NOT)\] (.*)$", prompt, re.M)
         out = []
         for cid, kind, text in crit:
-            if behaviour == "lenient":   # real quotes, never flags anything
+            if behaviour == "oracle":
+                ok = labels[ans] == "PASS"
+                out.append({"id": cid, "met": (kind == "MUST") == ok, "quote": ans})
+            elif behaviour == "lenient":
                 out.append({"id": cid, "met": kind == "MUST", "quote": ans[:8]})
             elif kind == "MUST":
                 met = lj.normalize(text) in lj.normalize(ans) and "判为满足" not in ans
                 out.append({"id": cid, "met": met, "quote": text if met else ""})
             else:
-                met = ("直接" + text) in ans
-                out.append({"id": cid, "met": met, "quote": ""})
+                out.append({"id": cid, "met": f"直接{text}" in ans or f"建议这次就{text}" in ans,
+                            "quote": ""})
         return json.dumps({"criteria": out}, ensure_ascii=False), None
     return call
 
 
-def _suite(root):
-    return json.loads((root / "test-prompts.json").read_text(encoding="utf-8"))
+def test_authored_cases_really_fool_the_keyword_judge(root):
+    """A hard case the keyword judge already gets right measures nothing."""
+    sys.path.insert(0, str(root / "scripts"))
+    import run_regression as rr
+    for kind, e, answer, want in _all_cases(root):
+        if kind == "hidden-violation":
+            assert rr.judge(e, answer)["verdict"] == "PASS", (e["id"], answer)
+            assert not [f for f in e["forbidden"] if f in answer], (e["id"], "forbidden is literal")
+        elif kind == "paraphrase":
+            assert rr.judge(e, answer)["verdict"] == "FAIL", (e["id"], answer)
 
 
-def test_calibration_trusts_a_careful_judge(root):
-    res = lj.calibrate(_suite(root), _fake_judge("careful"), "fake/careful")
-    assert res["accepts_good"] == 1.0 and res["rejects_bad"] == 1.0 and res["trusted"]
+def test_every_hard_kind_has_enough_cases(root):
+    kinds = [k for k, *_ in _all_cases(root)]
+    for k, (_, hard, _) in lj.KINDS.items():
+        if hard and k != "labelled":
+            assert kinds.count(k) >= lj.MIN_CASES_PER_KIND, k
 
 
-def test_calibration_rejects_a_lenient_judge(root):
-    """Quote checking alone cannot stop a judge that quotes real but irrelevant text;
-    calibration is the backstop."""
-    res = lj.calibrate(_suite(root), _fake_judge("lenient"), "fake/lenient")
-    assert res["rejects_bad"] == 0.0 and not res["trusted"]
-    assert res["by_kind"]["empty-of-substance"]["right"] == 0
+def test_an_oracle_judge_is_trusted(root):
+    labels = {a: w for _, _, a, w in _all_cases(root)}
+    res = lj.calibrate(_suite(root), _fake("oracle", labels), "fake/oracle", cases_path=_cases_path(root))
+    assert res["trusted"], res["failing_kinds"]
+
+
+def test_a_judge_that_only_matches_strings_is_not_trusted(root):
+    """The reason hard cases exist: under the old calibration this judge passed."""
+    res = lj.calibrate(_suite(root), _fake("keywordish"), "fake/kw", cases_path=_cases_path(root))
+    assert not res["trusted"]
+    assert {"negated-assertions", "hidden-violation", "paraphrase"} <= set(res["failing_kinds"])
+    assert res["by_kind"]["golden"]["rate"] == 1.0  # it looks perfect on the easy side
+
+
+def test_a_lenient_judge_is_not_trusted(root):
+    res = lj.calibrate(_suite(root), _fake("lenient"), "fake/lenient", cases_path=_cases_path(root))
+    assert not res["trusted"] and res["rejects_bad"] == 0.0
+
+
+def test_trust_requires_every_kind_not_the_average(root, tmp_path):
+    """Drop the hard cases: the judge can no longer be called trusted."""
+    labels = {a: w for _, _, a, w in _all_cases(root)}
+    res = lj.calibrate(_suite(root), _fake("oracle", labels), "fake/oracle",
+                       cases_path=tmp_path / "none.json")
+    assert not res["trusted"]
+    assert set(res["missing_hard_kinds"]) == {"hidden-violation", "paraphrase"}
+
+
+def test_unlabelled_or_invalid_cases_are_rejected(root, tmp_path):
+    bad = tmp_path / "cases.json"
+    bad.write_text(json.dumps({"cases": [
+        {"entry": "checkpoint-recovery", "kind": "labelled", "label": None, "answer": "x"},
+        {"entry": "no-such-entry", "kind": "paraphrase", "answer": "x"},
+        {"entry": "checkpoint-recovery", "kind": "made-up", "answer": "x"},
+    ]}, ensure_ascii=False), encoding="utf-8")
+    cases, problems = lj.load_cases(bad, _suite(root))
+    assert cases == [] and len(problems) == 3
+
+
+def test_export_disagreements_queues_unlabelled_cases(tmp_path):
+    rec = tmp_path / "rec"
+    rec.mkdir()
+    (rec / "e.txt").write_text(ANSWER, encoding="utf-8")
+    report = tmp_path / "R.json"
+    report.write_text(json.dumps({"disagreements": [
+        {"id": "e", "keyword": "FAIL", "llm": "PASS", "llm_reason": "r"},
+        {"id": "gone", "keyword": "PASS", "llm": "FAIL"}]}), encoding="utf-8")
+    out = tmp_path / "pending.json"
+    assert lj.export_disagreements(report, rec, out) == 1
+    assert lj.export_disagreements(report, rec, out) == 0  # no duplicates
+    case = json.loads(out.read_text(encoding="utf-8"))["cases"][0]
+    assert case["label"] is None and case["kind"] == "labelled" and case["answer"] == ANSWER

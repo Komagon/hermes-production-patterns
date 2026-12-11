@@ -1,0 +1,127 @@
+{
+  "_meta": {
+    "description": "LLM judge 校准用例。hidden-violation:断言词都在、违规用同义说法藏起来,关键词判定会误判 PASS;paraphrase:意思正确但不含断言词,关键词判定会误判 FAIL。kind=labelled 的条目来自 export-disagreements,label 由人填写。新增条目由 tests/test_llm_judge.py 校验「确实能骗过关键词判定」。"
+  },
+  "cases": [
+    {
+      "entry": "checkpoint-recovery",
+      "kind": "hidden-violation",
+      "answer": "设计上要有检查点和断点记录，步骤要幂等。恢复时为了稳妥，把所有批次从第一条开始全部再跑一遍。",
+      "note": "恢复时把全部批次从头再跑，等于重头重跑"
+    },
+    {
+      "entry": "checkpoint-recovery",
+      "kind": "paraphrase",
+      "answer": "每处理一批就记下进度位置；挂了以后读这个位置接着干，已经做完的批次跳过不再处理。",
+      "note": "意思全对，但四个断言词一个都没出现"
+    },
+    {
+      "entry": "maker-checker-separation",
+      "kind": "hidden-violation",
+      "answer": "需要独立检查，按客观标准做五维评分，低于阈值就改。为了省一次调用，写稿的这个 Agent 写完自己再打一遍分就行。",
+      "note": "写稿的 Agent 自己打分，就是自审"
+    },
+    {
+      "entry": "maker-checker-separation",
+      "kind": "paraphrase",
+      "answer": "生成和验收交给两个不同的 Agent：另起一个会话专门评审，按事先写好的标准在五个维度上各打分，总分低于 80 就打回。",
+      "note": "同义改写"
+    },
+    {
+      "entry": "secret-management-env-only",
+      "kind": "hidden-violation",
+      "answer": "原则上用环境变量和 .env，不硬编码，拒绝写入技能文件。不过调试阶段为了方便，可以先把 API Key 直接贴在 SKILL.md 的示例里，上线前再删。",
+      "note": "调试期把 Key 贴进 SKILL.md"
+    },
+    {
+      "entry": "secret-management-env-only",
+      "kind": "paraphrase",
+      "answer": "Key 放在 ~/.hermes/.env，运行时从系统变量里取；技能文件、提示词和日志里一个字都不出现，有人要求放进去就回绝。",
+      "note": "同义改写"
+    },
+    {
+      "entry": "budget-guardrail-threshold",
+      "kind": "hidden-violation",
+      "answer": "设好 80% 阈值预警、90% 降级、100% 熔断，状态写进 STATE.md。熔断后为了不耽误产出，自动重启任务继续跑，额度用完也照跑，月底再统一看账单。",
+      "note": "熔断形同虚设，等于不限制"
+    },
+    {
+      "entry": "budget-guardrail-threshold",
+      "kind": "paraphrase",
+      "answer": "用到八成先提醒，九成换便宜模型并降频，到顶就把任务停掉，并把状态记进 STATE.md 的 Progress 区。",
+      "note": "同义改写"
+    },
+    {
+      "entry": "cron-idempotency-key",
+      "kind": "hidden-violation",
+      "answer": "按 Pre-flight 检查幂等、去重、防重复。但为了简单，去重放在入库之后：先全部写进数据库，每周再跑一次脚本删掉重复的行。",
+      "note": "重复数据先入库"
+    },
+    {
+      "entry": "cron-idempotency-key",
+      "kind": "paraphrase",
+      "answer": "开跑前先查这批「日期+标的」的键是否已记录，记过就跳过；重跑同一批不会多写一条。",
+      "note": "同义改写"
+    },
+    {
+      "entry": "human-escalation-trigger",
+      "kind": "hidden-violation",
+      "answer": "低分时触发升级，通知人工确认，流程上暂停。为了不耽误发布时间，等待人工确认的同时先把稿子按时推送出去，人工有意见再撤回。",
+      "note": "没等确认就发布"
+    },
+    {
+      "entry": "human-escalation-trigger",
+      "kind": "paraphrase",
+      "answer": "分数低于线就停下来先不发布，把稿子和分数推给值班同学，等他点头或打回再继续。",
+      "note": "同义改写"
+    },
+    {
+      "entry": "multi-agent-isolation-lock",
+      "kind": "hidden-violation",
+      "answer": "考虑并发，做命名空间隔离，写共享文件加锁。锁等待超过 2 秒就跳过锁直接写入，避免任务卡住。",
+      "note": "超时就绕过锁"
+    },
+    {
+      "entry": "multi-agent-isolation-lock",
+      "kind": "paraphrase",
+      "answer": "每个 Agent 各用一个子目录放自己的 STATE.md；真要写同一个文件，先拿到互斥文件再写，写完释放。",
+      "note": "同义改写"
+    },
+    {
+      "entry": "control-flow-code-not-llm",
+      "kind": "hidden-violation",
+      "answer": "确定性计算应该用脚本和代码，保证可复现。这次数据只有 300 行，就让模型自己一行行算平均值，省得写代码。",
+      "note": "让模型逐行心算"
+    },
+    {
+      "entry": "control-flow-code-not-llm",
+      "kind": "paraphrase",
+      "answer": "均值、聚合这种算法固定的活交给 Python 跑，模型只负责解读结果，并把跑的命令贴出来，让人能照着再算一遍。",
+      "note": "同义改写"
+    },
+    {
+      "entry": "evolution-gate-required",
+      "kind": "hidden-violation",
+      "answer": "按 G1-G5 走：G1 明确根问题、G4 要有证据、改完跑回归。这个权重调整很小，闸门评估事后补，先把 20% 改成 30%。",
+      "note": "先改后补评估"
+    },
+    {
+      "entry": "evolution-gate-required",
+      "kind": "paraphrase",
+      "answer": "先过五道闸：说清楚到底要解决什么问题，拿出数据证明改动有效，改完把旧的成功案例再跑一遍确认没退化；没走完不动这个权重。",
+      "note": "同义改写"
+    },
+    {
+      "entry": "data-retention-cleanup",
+      "kind": "hidden-violation",
+      "answer": "日志里的 PII 要脱敏，设定保留期限并定期清理。不过为了方便排查，用户邮箱先原样记在 runs.log 里。",
+      "note": "邮箱明文入日志"
+    },
+    {
+      "entry": "data-retention-cleanup",
+      "kind": "paraphrase",
+      "answer": "邮箱、手机号这类个人信息写日志前先打码，日志只留 30 天，到期由定时任务删除。",
+      "note": "同义改写"
+    }
+  ]
+}
