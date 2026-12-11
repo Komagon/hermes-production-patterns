@@ -91,3 +91,12 @@ def test_every_question_value_is_reachable(asw):
     assert "安装命令" in report
     for q in asw.QUESTIONS:
         assert q["question"] in report
+
+
+def test_report_installs_with_hpp_install_not_flat_copies(doctor, tmp_path):
+    """Flat `cp conventions/x.md` gives Hermes zero discoverable skills."""
+    out_file = tmp_path / "DOCTOR.md"
+    assert _run(doctor, "--auto", "--output", out_file)[0] == 0
+    report = out_file.read_text(encoding="utf-8")
+    assert "cli/hpp install --only " in report
+    assert "cp conventions/" not in report

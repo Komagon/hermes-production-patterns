@@ -12,7 +12,7 @@ metadata:
     related_skills: [cron-job-pattern, state-file-pattern, error-compact-pattern]
 hpp_category: reliability
 hpp_en: "Three-tier budget guardrail: warn, degrade, circuit-break."
-hpp_maturity: L1
+hpp_stage: L1
 hpp_complexity: medium
 hpp_reliability: high
 hpp_capability: cron

@@ -12,7 +12,7 @@ metadata:
     related_skills: [control-flow-separation, error-compact-pattern]
 hpp_category: security
 hpp_en: "API keys, tokens and passwords: where to store, how to rotate."
-hpp_maturity: L1
+hpp_stage: L1
 hpp_complexity: low
 hpp_reliability: high
 hpp_capability: config

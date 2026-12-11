@@ -12,7 +12,7 @@ metadata:
     related_skills: [state-file-pattern, cron-job-pattern, error-compact-pattern]
 hpp_category: state
 hpp_en: "Mid-task crash recovery: resume from where it died."
-hpp_maturity: L2
+hpp_stage: L2
 hpp_complexity: medium
 hpp_reliability: high
 hpp_capability: files

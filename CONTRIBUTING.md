@@ -40,7 +40,9 @@
 - ✅ 有明确的「核心原则」段落
 - ✅ 有 Before/After 对比（适用时）
 - ✅ 语言中英皆可
-- ✅ frontmatter 包含 `maturity` 字段（`battle-tested` / `beta` / `experimental`）
+- ✅ frontmatter 包含 `maturity` 字段（`battle-tested` / `beta` / `experimental`）——这是**唯一**的成熟度字段，README 表格里的 🟢🟡🔵 由 CI 对照它校验
+- ✅ 在 `AGENTS.md` 的「任务路由」表里加一行(症状 → 这条公约)。没有这一行,读 AGENTS.md 的 Agent 找不到它;`tests/test_agents_md.py` 会拦下
+- ✅ frontmatter 包含 `hpp_stage` 字段（`L1` / `L2` / `L3`）：最早应在哪个 Agent 阶段采用该模式。它不是成熟度，别和 `maturity` 混用
 
 **battle-tested 额外要求**：
 - ✅ 在生产环境中验证过（不接受纯理论设计）
@@ -62,6 +64,13 @@
 
 运行 `python scripts/check_test_suite.py` 验证格式正确（**只校验 schema，不跑模型**；行为验证需手动跑）。
 
+新条目还必须过 **golden 自检**（`tests/test_golden_self_check.py`，CI 的 Unit Tests 里自动跑）：
+
+- 你写的 `expected` 喂给判定器必须是 `PASS`——标准答案过不了自己的条目，说明 `assertions`/`forbidden` 写错了，不是模型的问题；
+- 「包含全部 assertions、但**肯定地推荐**某个 forbidden 行为」的答案必须是 `FAIL`。
+
+判定器会把明确禁止语境里的 forbidden 短语视为正确表述（如「禁止重头重跑」「而不是一刀切」）：禁止词必须在同一分句内、且位于短语前 24 字以内；「不用」「不管」这类不算。所以 `expected` 可以、也应该用「禁止 X」的写法，但不要拿放宽判定器来让测试变绿。
+
 **真的跑一遍**（改完公约后推荐，尤其是改了 `assertions` 判定口径时）：
 
 ```bash
@@ -70,6 +79,8 @@ python scripts/run_regression.py --backend command \
 ```
 
 判定是 **fail-closed** 的：后端没返回、返回空、或条目没有 assertions 都判 `FAIL`，**不会算成通过**——这一点比通过率本身更重要。只有运行前就在条目里写好 `"na": "<sentinel>"` 的才记 `INCONCLUSIVE`，且不计入已验证数。报告写在 `BEHAVIOR_REPORT.md`（已在 `.gitignore` 里，不要提交）。
+
+**LLM 判定**（`scripts/llm_judge.py`，可选）：用 `--judge both` 时 PASS 需要关键词判定和 LLM 判定同时通过，分歧写进报告。LLM 评审先跑 `python scripts/llm_judge.py calibrate` 校准；它的 MUST 条目必须附回答里逐字存在的引文，代码会核对。设计说明见该文件开头。
 
 ## 本地校验（提交前跑一遍）
 

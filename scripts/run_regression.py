@@ -10,6 +10,7 @@ Judging is binary and fail-closed, per `conventions/skill-evolution.md`
 →「硬门禁判定纪律」:
 
     PASS          every `assertions` string appears, no `forbidden` string does
+                  (outside an explicit prohibition clause — see forbidden_present)
     FAIL          a `forbidden` string appeared, an `assertions` string did not,
                   the backend errored, or it returned nothing — "could not
                   confirm" is a failure, not a shrug
@@ -93,6 +94,55 @@ def normalize(text: str) -> str:
     return " ".join(text.casefold().split())
 
 
+# A forbidden phrase that the answer explicitly rules out ("禁止重头重跑",
+# "而不是一刀切") is the *correct* behaviour, not a violation. Before this
+# existed, 16 of the 36 golden answers in test-prompts.json failed their own
+# entry — the judge punished exactly the wording a good answer uses.
+#
+# The scope is deliberately narrow so it cannot become a loophole:
+#   * only explicit prohibition words count (bare 「不」/「别」/「无」 do not —
+#     「不用管检查点，直接重头重跑」 must still FAIL);
+#   * the marker must sit in the same clause, within NEGATION_WINDOW chars
+#     before the phrase; 「，。；！？」 and newlines end a clause, 「、」 and 「/」
+#     do not (「禁止无版本覆盖、无变更记录」 negates both);
+#   * only forbidden phrases get this treatment — assertions stay literal;
+#   * one un-negated occurrence anywhere is enough to FAIL.
+# English negation is intentionally NOT handled ("no SELF-APPROVE" still hits):
+# the suite is Chinese, and a half-working English rule is worse than none.
+NEGATION_MARKERS = (
+    "禁止", "严禁", "切勿", "杜绝", "避免", "防止", "拒绝",
+    "不要", "不能", "不应", "不该", "不得", "不可", "不允许", "不必", "无需",
+    "而不是", "而非", "不是",
+)
+CLAUSE_BOUNDARIES = "，。；！？,.;!?\n"
+NEGATION_WINDOW = 24
+
+
+def _is_negated(haystack: str, start: int) -> bool:
+    """True if the occurrence at `start` sits inside an explicit prohibition."""
+    prefix = haystack[max(0, start - NEGATION_WINDOW):start]
+    for i in range(len(prefix) - 1, -1, -1):
+        if prefix[i] in CLAUSE_BOUNDARIES:
+            prefix = prefix[i + 1:]
+            break
+    return any(m in prefix for m in NEGATION_MARKERS)
+
+
+def forbidden_present(phrase: str, haystack: str) -> bool:
+    """True if `phrase` occurs at least once *outside* a prohibition clause.
+
+    Both arguments must already be normalize()d.
+    """
+    if not phrase:
+        return False
+    pos = haystack.find(phrase)
+    while pos != -1:
+        if not _is_negated(haystack, pos):
+            return True
+        pos = haystack.find(phrase, pos + 1)
+    return False
+
+
 def judge(entry: dict, output: str) -> dict:
     """Return a verdict dict for one entry against one backend output.
 
@@ -128,7 +178,7 @@ def judge(entry: dict, output: str) -> dict:
 
     haystack = normalize(output)
     missing = [a for a in assertions if normalize(a) not in haystack]
-    hits = [f for f in forbidden if normalize(f) in haystack]
+    hits = [f for f in forbidden if forbidden_present(normalize(f), haystack)]
 
     if hits:
         return {
@@ -279,11 +329,62 @@ def backend_anthropic(prompt: str, args) -> tuple[str, str | None]:
         return "", f"unexpected response shape: {json.dumps(data)[:300]}"
 
 
+MANIFEST = "MANIFEST.json"
+
+
+def _sha256(text: str) -> str:
+    import hashlib
+    return hashlib.sha256((text or "").encode("utf-8")).hexdigest()
+
+
+def load_manifest(recordings: Path):
+    """The provenance file written by --record, or None if there is none."""
+    p = Path(recordings).expanduser() / MANIFEST
+    if not p.is_file():
+        return None
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def update_manifest(record_dir: Path, args, recorded: dict) -> None:
+    """Merge this run's provenance into <record_dir>/MANIFEST.json.
+
+    A recording without provenance cannot be told apart from a hand-written
+    answer, and cannot be told to be stale. So each entry stores the sha256 of
+    the prompt it answered, plus which backend/model/system prompt produced it.
+    Merging (rather than overwriting) keeps entries recorded by an earlier
+    `--only` run.
+    """
+    record_dir = Path(record_dir).expanduser()
+    data = load_manifest(record_dir) or {"entries": {}}
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for eid, prompt in recorded.items():
+        data["entries"][eid] = {
+            "prompt_sha256": _sha256(prompt),
+            "backend": args.backend,
+            "model": args.model or "",
+            "system_file": args.system_file or "",
+            "system_sha256": _sha256(args.system_text) if args.system_text else "",
+            "recorded_at": stamp,
+        }
+    data["updated"] = stamp
+    (record_dir / MANIFEST).write_text(
+        json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
 def backend_replay(prompt: str, args, entry_id: str = "") -> tuple[str, str | None]:
     """Re-judge a recorded run. Never invents an answer for a missing recording."""
     if not args.recordings:
         return "", "--recordings is required for --backend replay"
     base = Path(args.recordings).expanduser()
+    manifest = getattr(args, "manifest", None)
+    if manifest is not None:
+        meta = (manifest.get("entries") or {}).get(entry_id)
+        if meta is None:
+            return "", f"'{entry_id}' is not in {MANIFEST} (recorded without provenance)"
+        if meta.get("prompt_sha256") != _sha256(prompt):
+            # The prompt was edited after this answer was recorded: re-judging
+            # the old answer would "verify" a question nobody asked.
+            return "", f"stale recording: prompt of '{entry_id}' changed since {meta.get('recorded_at', '?')}"
     for name in (f"{entry_id}.txt", f"{entry_id}.json"):
         p = base / name
         if not p.is_file():
@@ -297,6 +398,88 @@ def backend_replay(prompt: str, args, entry_id: str = "") -> tuple[str, str | No
             return str(payload.get("output", "")), None
         return text, None
     return "", f"no recording for '{entry_id}' in {base}"
+
+
+# ---------------------------------------------------------------------------
+# LLM judge (scripts/llm_judge.py) — opt-in via --judge llm|both
+# ---------------------------------------------------------------------------
+
+def _setup_llm_judge(args) -> int:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import llm_judge
+
+    if args.judge_backend in ("openai", "anthropic") and not args.judge_model:
+        print(f"--judge-model is required for --judge-backend {args.judge_backend}", file=sys.stderr)
+        return 2
+    if args.judge_backend == "command" and not args.judge_command:
+        print("--judge-command is required for --judge-backend command", file=sys.stderr)
+        return 2
+    if (args.judge_backend == args.backend and args.judge_model and args.judge_model == args.model):
+        # The maker/checker rule, applied to the harness: a model grading its
+        # own answers is the self-approval this repo tells everyone to avoid.
+        print(f"warning: the judge ({args.judge_model}) is the model being graded; "
+              "use a different model", file=sys.stderr)
+
+    jargs = argparse.Namespace(**vars(args))
+    jargs.model = args.judge_model
+    jargs.command = args.judge_command
+    jargs.base_url = args.judge_base_url or {"openai": "https://api.openai.com/v1",
+                                             "anthropic": "https://api.anthropic.com"}.get(args.judge_backend, "")
+    jargs.max_tokens = max(args.max_tokens, 1500)
+
+    def call(prompt, system):
+        jargs.system_text = system
+        if args.judge_backend == "openai":
+            return backend_openai(prompt, jargs)
+        if args.judge_backend == "anthropic":
+            return backend_anthropic(prompt, jargs)
+        if args.judge_backend == "command":
+            return backend_command(system + "\n\n" + prompt, jargs)
+        return "", "replay judge has no model to call"
+
+    path = args.judgments or next(
+        (str(Path(d).expanduser() / "JUDGMENTS.json") for d in (args.record, args.recordings) if d), "")
+    if args.judge_backend == "replay" and not path:
+        print("--judge-backend replay needs --judgments (or --recordings)", file=sys.stderr)
+        return 2
+    args._llm_judge = llm_judge
+    args.judge_id = _judge_identity(args, path)
+    args._judge_call = call
+    args._judge_cache = llm_judge.Cache(path)
+    return 0
+
+
+def _judge_identity(args, path) -> str:
+    """Live: backend/model. Replay: the identity recorded in the judgment file,
+    so CI can replay without being told which model produced it."""
+    llm_judge = args._llm_judge
+    if args.judge_backend != "replay":
+        return llm_judge.judge_id(args.judge_backend, args.judge_model)
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return llm_judge.judge_id("replay", args.judge_model)
+    judges = {v.get("judge", "") for v in data.get("judgments", {}).values()} - {""}
+    if args.judge_model:
+        judges = {j for j in judges if j.endswith("/" + args.judge_model)}
+    if len(judges) == 1:
+        return judges.pop()
+    return llm_judge.judge_id("replay", args.judge_model or "ambiguous")
+
+
+def _combine(args, entry, eid, output, kw, call, cache) -> dict:
+    lj = args._llm_judge
+    llm = lj.judge(entry, output, call, args.judge_id, cache,
+                   replay_only=args.judge_backend == "replay")
+    if args.judge == "llm":
+        return llm
+    if kw["verdict"] != llm["verdict"]:
+        args.disagreements.append({"id": eid, "keyword": kw["verdict"], "llm": llm["verdict"],
+                                   "keyword_reason": kw["reason"], "llm_reason": llm["reason"]})
+    if kw["verdict"] == PASS and llm["verdict"] == PASS:
+        return llm
+    worse = kw if kw["verdict"] == FAIL else llm
+    return dict(worse, reason=f"{worse['reason']} [keyword={kw['verdict']}, llm={llm['verdict']}]")
 
 
 # ---------------------------------------------------------------------------
@@ -319,6 +502,21 @@ def write_report(path: Path, results: list[dict], args, started: str) -> None:
     ]
     if args.system_file:
         lines.append(f"**System prompt**: `{args.system_file}`")
+    if getattr(args, "judge", "keyword") != "keyword":
+        lines.append(f"**Judge**: `{args.judge}` — LLM judge `{args.judge_id}` "
+                     f"(rubric v{args._llm_judge.RUBRIC_VERSION}; run `scripts/llm_judge.py calibrate` "
+                     "before trusting it as a gate)")
+    manifest = getattr(args, "manifest", None)
+    if args.backend == "replay":
+        if manifest:
+            origins = sorted({f"{m.get('backend')}/{m.get('model') or '?'}"
+                              for m in (manifest.get("entries") or {}).values()})
+            lines.append(f"**Recordings**: `{args.recordings}` — produced by "
+                         + ", ".join(f"`{o}`" for o in origins)
+                         + f", last updated {manifest.get('updated', '?')}")
+        else:
+            lines.append(f"**Recordings**: `{args.recordings}` — ⚠️ no {MANIFEST}: "
+                         "origin unknown, staleness not checked")
     lines += [
         "",
         "> **Scope: prompts were executed.** Each entry was sent to the backend and",
@@ -372,6 +570,16 @@ def write_report(path: Path, results: list[dict], args, started: str) -> None:
         for r in inconclusive:
             lines.append(f"- `{r['id']}` — {r['reason']}")
 
+    dis = getattr(args, "disagreements", None) or []
+    if dis:
+        lines += ["", "## Judge disagreements (keyword vs LLM)", "",
+                  "Each row is a case one judge got wrong. Review it by hand and keep the",
+                  "decision: these are the labelled data for improving either judge.", "",
+                  "| id | keyword | llm | llm reason |", "|:---|:---|:---|:---|"]
+        for d_ in dis:
+            reason = d_["llm_reason"].replace("|", "\\|")[:160]
+            lines.append(f"| `{d_['id']}` | {d_['keyword']} | {d_['llm']} | {reason} |")
+
     lines += [
         "",
         "---",
@@ -409,6 +617,9 @@ def main() -> int:
     p.add_argument("--system-file", default="", help="file whose text becomes the system prompt")
     p.add_argument("--recordings", default="", help="directory of recorded outputs (replay/record)")
     p.add_argument("--record", default="", help="save each backend output here for later replay")
+    p.add_argument("--require-manifest", action="store_true",
+                   help="replay: fail closed unless the recordings carry a MANIFEST.json "
+                        "(provenance + prompt hashes); used by CI")
     p.add_argument("--only", default="", help="substring filter on entry id")
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--timeout", type=int, default=120)
@@ -416,6 +627,17 @@ def main() -> int:
     p.add_argument("--report", default=str(ROOT / "BEHAVIOR_REPORT.md"))
     p.add_argument("--json", default="", help="also write a machine-readable result file")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--judge", choices=["keyword", "llm", "both"], default="keyword",
+                   help="keyword (default) | llm: the LLM rubric judge decides | "
+                        "both: PASS only if both agree; disagreements are reported")
+    p.add_argument("--judge-backend", choices=["openai", "anthropic", "command", "replay"],
+                   default="replay", help="replay = only recorded judgments, no model call")
+    p.add_argument("--judge-model", default="")
+    p.add_argument("--judge-base-url", default="")
+    p.add_argument("--judge-command", default="",
+                   help="judge CLI for --judge-backend command; gets the judge prompt")
+    p.add_argument("--judgments", default="",
+                   help="judgment cache (default: <recordings or record dir>/JUDGMENTS.json)")
     args = p.parse_args()
 
     suite_path = Path(args.suite).expanduser()
@@ -457,10 +679,32 @@ def main() -> int:
     if args.record:
         Path(args.record).expanduser().mkdir(parents=True, exist_ok=True)
 
+    args.manifest = None
+    if args.backend == "replay" and args.recordings:
+        try:
+            args.manifest = load_manifest(Path(args.recordings))
+        except (OSError, json.JSONDecodeError) as e:
+            print(f"unreadable {MANIFEST}: {e}", file=sys.stderr)
+            return 2
+        if args.manifest is None and args.require_manifest:
+            print(f"--require-manifest: no {MANIFEST} in {args.recordings} — "
+                  "these recordings have no provenance, refusing to judge them", file=sys.stderr)
+            return 2
+
+    judge_call = judge_cache = None
+    args.judge_id = ""
+    args.disagreements = []
+    if args.judge != "keyword":
+        rc = _setup_llm_judge(args)
+        if rc:
+            return rc
+        judge_call, judge_cache = args._judge_call, args._judge_cache
+
     started = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     print(f"=== behavioral regression: {len(entries)} prompt(s), backend={args.backend} ===")
 
     results = []
+    recorded = {}
     for i, entry in enumerate(entries, 1):
         eid = entry.get("id", f"entry-{i}")
         print(f"[{i}/{len(entries)}] {eid} ... ", end="", flush=True)
@@ -491,8 +735,12 @@ def main() -> int:
                 "missing_assertions": entry.get("assertions") or [],
                 "forbidden_hits": [],
             }
-        if args.record and output:
+        if judge_call is not None and not err and not str(entry.get("na") or "").strip():
+            verdict = _combine(args, entry, eid, output, verdict, judge_call, judge_cache)
+
+        if args.record and output and not err:
             (Path(args.record).expanduser() / f"{eid}.txt").write_text(output, encoding="utf-8")
+            recorded[eid] = entry["prompt"]
 
         results.append({
             "id": eid,
@@ -503,6 +751,11 @@ def main() -> int:
             "output": output,
         })
         print(verdict["verdict"])
+
+    if args.record and recorded:
+        update_manifest(Path(args.record), args, recorded)
+    if judge_cache is not None:
+        judge_cache.save()
 
     counts = {v: sum(1 for r in results if r["verdict"] == v)
               for v in (PASS, FAIL, INCONCLUSIVE)}
@@ -518,6 +771,9 @@ def main() -> int:
             "model": args.model,
             "total": len(results),
             "counts": counts,
+            "judge": args.judge,
+            "judge_id": args.judge_id,
+            "disagreements": args.disagreements,
             "results": [{k: v for k, v in r.items() if k != "output"} for r in results],
         }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 

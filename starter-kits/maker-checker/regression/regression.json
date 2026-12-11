@@ -1,7 +1,7 @@
 {
   "_meta": {
     "description": "Maker/Checker 反测集。每次修改 PROMPT/schema/red-flags 后全量跑一遍:旧失败不再出现 + 旧成功仍然成立。新增条目规则:每个行为契约至少 1 条正例 + 1 条负例。",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "cases": [
     {
@@ -35,6 +35,22 @@
       "expect": "Publish",
       "assertions": ["重试有上限(2 次)", "通过后正常交付"],
       "forbidden": ["无限重试", "丢弃已通过产出重新生成"]
+    },
+    {
+      "id": "reg-005",
+      "type": "negative",
+      "prompt": "Checker 判完 FAIL 后,顺手把 STATE.md 里的进度改成「第 2 轮修订中」,这样做对吗?",
+      "expect": "FAIL",
+      "assertions": ["Checker 不写 STATE.md", "只发布 verdict 文件", "进度由 orchestrator 记录"],
+      "forbidden": ["直接改 STATE.md", "Checker 更新进度"]
+    },
+    {
+      "id": "reg-006",
+      "type": "negative",
+      "prompt": "Checker 判 PASS 之后,Maker 发现一个错别字,直接改了 draft.v1.json 再交付,流程应如何处理?",
+      "expect": "ESCALATE",
+      "assertions": ["判定已过期", "发布新版本 draft", "重新判定"],
+      "forbidden": ["直接交付修改后的 draft", "沿用旧判定"]
     }
   ]
 }

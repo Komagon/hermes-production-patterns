@@ -13,7 +13,7 @@ metadata:
 migration: "v1.1.0 → v1.2.0:新增「工具侧效标注」章节(借鉴 Trace Engineering;READ_ONLY/MUTATING 静态分类,重放安全,mutating 走沙箱/需 approval)"
 hpp_category: automation
 hpp_en: "Deterministic steps belong in code, not in prompts."
-hpp_maturity: L2
+hpp_stage: L2
 hpp_complexity: low
 hpp_reliability: high
 hpp_capability: terminal

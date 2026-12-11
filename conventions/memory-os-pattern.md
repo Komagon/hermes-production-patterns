@@ -12,7 +12,7 @@ metadata:
     related_skills: [state-file-pattern, self-update-pattern, data-driven-optimization]
 hpp_category: memory
 hpp_en: "Five-layer memory architecture with vector/graph retrieval."
-hpp_maturity: L3
+hpp_stage: L3
 hpp_complexity: high
 hpp_reliability: medium
 hpp_capability: memory

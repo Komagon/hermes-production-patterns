@@ -289,8 +289,9 @@ def format_report(answers, must, should, nice, reference):
     lines.append(f"# 安装必装+推荐模式（共 {len(patterns)} 个）")
     lines.append("git clone https://github.com/Komagon/hermes-production-patterns.git")
     lines.append("cd hermes-production-patterns")
-    for p in patterns:
-        lines.append(f"cp conventions/{p}.md ~/.hermes/skills/hermes-production-patterns/")
+    # One directory per skill, SKILL.md inside — the only layout Hermes indexes.
+    lines.append(f"cli/hpp install --only {','.join(patterns)}")
+    lines.append("cli/hpp install --verify")
     lines.append("```")
     lines.append("")
 

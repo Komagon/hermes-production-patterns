@@ -1,0 +1,3 @@
+# 运行时状态:每轮都会变,不进版本库
+budget/ledger.json
+budget/.ledger_tmp_*

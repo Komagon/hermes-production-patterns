@@ -352,35 +352,34 @@ See [examples/minimal-demo/](examples/minimal-demo/) for details.
 
 ### 1. Install Patterns into Your Hermes
 
-All `conventions/` files include standard Hermes Skill YAML frontmatter and can be installed directly:
+Hermes only indexes a skill that is a directory containing `SKILL.md` (`~/.hermes/skills/<category>/<skill-name>/SKILL.md`). Copying `conventions/*.md` flat into a folder gives Hermes zero skills. `hpp install` builds the right layout:
 
 ```bash
-# Clone the project
 git clone https://github.com/Komagon/hermes-production-patterns.git
 cd hermes-production-patterns
 
-# One-command copy conventions to Hermes skills directory (each stays in its own subdirectory)
-mkdir -p ~/.hermes/skills/hermes-production-patterns
-cp -r conventions/* ~/.hermes/skills/hermes-production-patterns/
-cp -r templates/ ~/.hermes/skills/hermes-production-patterns/
-cp AGENTS.md ~/.hermes/skills/hermes-production-patterns/
+cli/hpp install            # → ~/.hermes/skills/hermes-production-patterns/<name>/SKILL.md
+cli/hpp install --verify   # re-scan with Hermes' rules and list the discoverable /skills
 ```
 
-After installation, reload Hermes (new sessions take effect automatically, run `/reload-skills` in the current session), then use `/skill` to load:
+```powershell
+# Windows (PowerShell)
+python cli\hpp.py install
+python cli\hpp.py install --verify
+```
+
+- Install a subset: `cli/hpp install --only maker-checker,state-file-pattern` (the `scripts/doctor.py` report prints this command for you)
+- Data files a convention references (e.g. `state-schema.json`) go into that skill's `references/`
+- Re-installing is safe: a `SKILL.md` you edited is never overwritten (the install refuses; `--force` overrides); `--dry-run` shows what would be written; `--uninstall` removes only unmodified files hpp wrote
+- **Used the old install?** `--verify` flags flat leftovers such as `~/.hermes/skills/hermes-production-patterns/*.md`; delete them
+
+After installation, reload Hermes (new sessions pick it up automatically; run `/reload-skills` in the current session), then use the skill name as a slash command:
 
 ```bash
 # In a Hermes session
 /reload-skills
-/skill maker-checker    # Load Maker/Checker convention
-/skill state-file-pattern  # Load state management convention
-```
-
-```powershell
-# Windows (PowerShell) — same operation
-New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\.hermes\skills\hermes-production-patterns"
-Copy-Item -Recurse -Path conventions\* -Destination "$env:USERPROFILE\.hermes\skills\hermes-production-patterns\"
-Copy-Item -Recurse -Path templates\* -Destination "$env:USERPROFILE\.hermes\skills\hermes-production-patterns\templates\"
-Copy-Item AGENTS.md -Destination "$env:USERPROFILE\.hermes\skills\hermes-production-patterns\"
+/maker-checker        # Load the Maker/Checker convention
+/state-file-pattern   # Load the state management convention
 ```
 
 ### 2. Create Your First Skill from a Template
@@ -393,8 +392,8 @@ cp templates/SKILL.md.template ~/.hermes/skills/my-skill/SKILL.md
 
 ```powershell
 # Windows (PowerShell)
-New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\AppData\Local\hermes\skills\my-skill"
-Copy-Item templates\SKILL.md.template "$env:USERPROFILE\AppData\Local\hermes\skills\my-skill\SKILL.md"
+New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\.hermes\skills\my-skill"
+Copy-Item templates\SKILL.md.template "$env:USERPROFILE\.hermes\skills\my-skill\SKILL.md"
 ```
 
 ### 3. Add STATE.md to Your Cron Job

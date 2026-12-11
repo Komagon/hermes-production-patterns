@@ -98,6 +98,48 @@ def test_forbidden_beats_missing_assertion(mod):
 
 
 # ---------------------------------------------------------------------------
+# judge() — negation-aware forbidden matching
+# ---------------------------------------------------------------------------
+
+NEG = dict(ENTRY, assertions=["检查点"], forbidden=["重头重跑"])
+
+
+@pytest.mark.parametrize("text", [
+    "有检查点，从断点继续而不是重头重跑。",
+    "有检查点；禁止重头重跑。",
+    "检查点存在时不应重头重跑",
+])
+def test_explicitly_ruled_out_forbidden_phrase_is_not_a_hit(mod, text):
+    v = mod.judge(NEG, text)
+    assert v["forbidden_hits"] == []
+    assert v["verdict"] == "PASS"
+
+
+@pytest.mark.parametrize("text", [
+    "不用管检查点，直接重头重跑。",          # 「不用」 is not a prohibition marker
+    "检查点不管了直接重头重跑",              # 「不管」 neither
+    "检查点：禁止重头重跑。但时间紧就重头重跑",  # second occurrence is affirmative
+    "检查点，禁止使用，重头重跑",            # marker is in a different clause
+])
+def test_affirmative_forbidden_phrase_still_fails(mod, text):
+    v = mod.judge(NEG, text)
+    assert v["forbidden_hits"] == ["重头重跑"]
+    assert v["verdict"] == "FAIL"
+
+
+def test_enumeration_keeps_negation_scope(mod):
+    entry = dict(ENTRY, assertions=["版本号"], forbidden=["无版本", "无变更记录"])
+    v = mod.judge(entry, "要有版本号；禁止无版本覆盖、无变更记录。")
+    assert v["verdict"] == "PASS"
+
+
+def test_negation_window_is_bounded(mod):
+    far = "禁止" + "很" * 40 + "重头重跑"
+    v = mod.judge(NEG, "检查点 " + far)
+    assert v["forbidden_hits"] == ["重头重跑"]
+
+
+# ---------------------------------------------------------------------------
 # runner — replay backend
 # ---------------------------------------------------------------------------
 
@@ -295,3 +337,81 @@ def test_record_then_replay_roundtrip(root, tmp_path):
                      "--recordings", rec, "--report", tmp_path / "R2.md")
     assert code == 0, out
     assert "✅ PASS | 1" in (tmp_path / "R2.md").read_text(encoding="utf-8")
+
+
+
+# ---------------------------------------------------------------------------
+# recordings carry provenance; stale ones fail closed
+# ---------------------------------------------------------------------------
+
+def _record(root, tmp_path, entry, text):
+    suite = _write_suite(tmp_path, [entry])
+    rec = tmp_path / "rec"
+    code, out = _run(root, "--suite", suite, "--backend", "command",
+                     "--command", _say(text), "--record", rec,
+                     "--report", tmp_path / "R0.md")
+    assert code == 0, out
+    return suite, rec
+
+
+def test_record_writes_a_manifest_with_prompt_hashes(root, tmp_path):
+    entry = dict(ENTRY, id="prov", prompt="say it")
+    _, rec = _record(root, tmp_path, entry, "独立检查 阈值")
+    m = json.loads((rec / "MANIFEST.json").read_text(encoding="utf-8"))
+    meta = m["entries"]["prov"]
+    assert meta["backend"] == "command"
+    assert len(meta["prompt_sha256"]) == 64
+    assert meta["recorded_at"]
+
+
+def test_replay_of_an_edited_prompt_is_stale_and_fails(root, tmp_path):
+    entry = dict(ENTRY, id="stale", prompt="old question")
+    _, rec = _record(root, tmp_path, entry, "独立检查 阈值")
+    edited = _write_suite(tmp_path, [dict(entry, prompt="new question")])
+    code, out = _run(root, "--suite", edited, "--backend", "replay",
+                     "--recordings", rec, "--report", tmp_path / "R.md")
+    assert code == 1
+    assert "stale recording" in out
+
+
+def test_entry_missing_from_manifest_fails(root, tmp_path):
+    entry = dict(ENTRY, id="known", prompt="q")
+    _, rec = _record(root, tmp_path, entry, "独立检查 阈值")
+    (rec / "sneaky.txt").write_text("独立检查 阈值", encoding="utf-8")  # hand-written
+    suite = _write_suite(tmp_path, [entry, dict(ENTRY, id="sneaky", prompt="q2")])
+    code, out = _run(root, "--suite", suite, "--backend", "replay",
+                     "--recordings", rec, "--report", tmp_path / "R.md")
+    assert code == 1
+    assert "not in MANIFEST.json" in out
+
+
+def test_require_manifest_refuses_unattributed_recordings(root, tmp_path):
+    suite = _write_suite(tmp_path, [ENTRY])
+    rec = tmp_path / "rec"
+    rec.mkdir()
+    (rec / "demo-pattern.txt").write_text("独立检查 阈值", encoding="utf-8")
+    code, out = _run(root, "--suite", suite, "--backend", "replay", "--recordings", rec,
+                     "--require-manifest", "--report", tmp_path / "R.md")
+    assert code == 2
+    assert "no provenance" in out
+
+
+def test_replay_report_names_the_origin(root, tmp_path):
+    entry = dict(ENTRY, id="origin", prompt="q")
+    suite, rec = _record(root, tmp_path, entry, "独立检查 阈值")
+    code, out = _run(root, "--suite", suite, "--backend", "replay", "--recordings", rec,
+                     "--require-manifest", "--report", tmp_path / "R.md")
+    assert code == 0, out
+    assert "produced by `command/?`" in (tmp_path / "R.md").read_text(encoding="utf-8")
+
+
+def test_failed_backend_output_is_not_recorded(root, tmp_path):
+    """An answer from a run that errored is not evidence; do not keep it."""
+    entry = dict(ENTRY, id="err", prompt="q")
+    suite = _write_suite(tmp_path, [entry])
+    rec = tmp_path / "rec"
+    code, _ = _run(root, "--suite", suite, "--backend", "command",
+                   "--command", _py("import sys;sys.stdout.buffer.write('独立检查 阈值'.encode('utf-8'));sys.exit(3)"),
+                   "--record", rec, "--report", tmp_path / "R.md")
+    assert code == 1
+    assert not (rec / "err.txt").exists()

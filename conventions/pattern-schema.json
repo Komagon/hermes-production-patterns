@@ -70,10 +70,10 @@
       "minLength": 5,
       "description": "One-line English description"
     },
-    "hpp_maturity": {
+    "hpp_stage": {
       "type": "string",
       "enum": ["L1", "L2", "L3"],
-      "description": "Maturity level: L1=report-only, L2=assisted, L3=automated"
+      "description": "Earliest agent stage at which to adopt this pattern: L1=Assistant (human-triggered), L2=Copilot (scheduled, independently verified), L3=Autonomous (self-evolving). NOT how proven the pattern is — that is `maturity`."
     },
     "hpp_complexity": {
       "type": "string",
@@ -90,7 +90,7 @@
     "maturity": {
       "type": "string",
       "enum": ["battle-tested", "beta", "experimental"],
-      "description": "Production maturity classification"
+      "description": "How proven the pattern is (the only maturity field): battle-tested = production >= 30 days with data, beta = early data, experimental = reference only"
     },
     "depends_on": {
       "type": "array",

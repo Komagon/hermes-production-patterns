@@ -12,7 +12,7 @@ metadata:
     related_skills: [evolution-gate, anti-patterns, skill-evolution]
 hpp_category: evolution
 hpp_en: "Let real operational data drive skill iterations."
-hpp_maturity: L3
+hpp_stage: L3
 hpp_complexity: medium
 hpp_reliability: medium
 hpp_capability: analytics

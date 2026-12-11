@@ -1,5 +1,65 @@
 # Changelog
 
+## Unreleased
+
+> 发版时:把本标题改成 `## v2.6.0 (YYYY-MM-DD)`,同时改 `package.json` 的 `version` 和 `.github/workflows/readiness-gate.yml` 里 action 的 `@v` 引用(`check_docs_consistency.py` 和 `test_workflows.py` 会检查三者一致),再推 tag。
+
+### 🔍 验证工具在验证自己时不及格,于是先修验证工具
+
+这个仓库的卖点是「可验证」,但两套自检机制都是关键词匹配。把它们拿来测自己:回归集 36 条标准答案只有 9 条能过自己的条目;一句「本项目暂无 idempotency、没有 monitor……」的 README 在 `hpp audit` 里拿 100 分。这一版先把尺子修直,再修骨架。
+
+#### 回归判定
+
+- **否定语境**:`forbidden` 短语出现在明确的禁止分句里(「禁止重头重跑」「而不是一刀切」)不再算命中。范围收得很窄:只认禁止/不要/不能/避免/而不是等显式词,同一分句、24 字以内;「不用」「不管」不算;任何一处肯定用法仍判 FAIL。英文否定不处理。
+- **17 条标准答案**补齐 assertion 用词,`assertions`/`forbidden` 一条没改。
+- **golden 自检**(`tests/test_golden_self_check.py`):每条 `expected` 必须 PASS 自己的条目;「包含全部 assertions 但推荐某个 forbidden 行为」的答案必须 FAIL(116 个 forbidden 逐个测)。
+
+#### 审计评分模型 v2.0
+
+- 15 项检查全部改为**解析产物**:STATE.md 段落与真实幂等键、可解析的运行记录、带实测值的指标、合法且被引用的 JSON Schema、调用项目代码的测试。散文一律 0 分。
+- **三档**:full / partial(半分)/ none——规范早写了「部分证据给一半」,v1 没实现。
+- 占位符(`{...}`、`(填)`、`☐`、`TODO`)不算数据;不碰项目代码的测试只给半分;vendored 的 hpp 源码不算项目代码。
+- JSON 输出新增 `model`、`level`、`awarded`、`partial`;`hit`/`missing` 语义不变,readiness-gate action 无需改动。
+- 实测:否认型 README 100 → 0;结构完整的示例项目 100;本仓库自审 80(它是模式库,不是在跑的 agent)。
+
+#### CI 不再吞掉失败
+
+- `hpp doctor` 拆成**必需项**(Python、仓库完整)和**可选项**(hermes、git、skills 目录、PyYAML);可选项缺失显示 `–` 不失败,`--strict` 下才算必需。CI 去掉 `|| true`,并新增静态检查:任何 workflow 出现 `|| true` / `continue-on-error: true` 即失败。
+- **行为回放进默认 CI**:新 job `behavior-replay` 每次 push 离线重判 `tests/recordings/`,不调模型。`--record` 现在写 `MANIFEST.json`(backend / model / 系统提示与 prompt 的 sha256);prompt 改过的录制判过期、清单外的录制拒判、`--require-manifest` 下无清单拒跑、后端报错的输出不再录。没有录制时 CI 给 warning 并在 summary 写明「行为未验证」;提交首批录制后把 `REQUIRE_BEHAVIOR_EVIDENCE` 设为 `"true"`。
+
+### 🧱 Starter Kit:把失败复盘里的教训写成代码
+
+- **预算护栏**(`starter-kits/cron-production/budget/`):`budget_guard.py` 检查迭代上限、单次/周期 token 上限、连续失败熔断,超限以 ≥20 的退出码停止,不依赖调度器是否有同类参数。对应复盘「一夜烧掉 $47 token」。
+- **Maker/Checker 单写者**(`starter-kits/maker-checker/orchestrator/handoff.py`):draft / verdict 文件只写一次、各有唯一写者,verdict 记录所判 draft 的 sha256(事后被改即判过期),修订超限升级人工;Maker 和 Checker 都不读写 STATE.md。对应复盘「两个 Agent 互相覆盖 STATE.md」。ADR-001 已改,新增 ADR-004(单写者)、ADR-005(预算靠退出码执行)。
+- **幂等闸门**(`starter-kits/cron-production/scripts/idempotency.py`):查重和记 key 由脚本做,成功后才记 key;原来那个「往 dict 里 append 再断言」的空测试换成 15 个真实用例。
+- **幂等键保留期**:`prune --keep-days 30` 把旧 key 移入只追加的 `idempotency-archive.log`,STATE.md 只留近期窗口;查重同时查两层,清理不改变去重结论。`state-file-pattern` 升到 v1.2.0。
+- 根目录 `tests/test_starter_kit_tests.py` 在 Ubuntu 和 Windows 上跑各骨架自带的测试。
+
+### 📦 安装:之前那套命令,Hermes 一个技能都找不到
+
+- Hermes 只索引「目录里有 `SKILL.md`」的技能。README 旧命令把 `conventions/*.md` 平铺复制进一个目录,实测扫描结果 0 个技能。
+- 新命令 **`hpp install`**:一个公约一个目录,引用的数据文件放进 `references/`;改过的技能不覆盖(`--force` 才覆盖),同名外来目录拒装,全部检查通过才写入;`--verify` 按 Hermes 规则扫描并标出旧平铺残留;另有 `--only`、`--dry-run`、`--uninstall`。
+- README 中英文安装段改用 `hpp install`,斜杠命令改为 `/maker-checker` 形式;修正 Windows 路径不一致;`scripts/doctor.py` 推荐报告改为输出 `hpp install --only …`;CI 冒烟测试真装一遍并核对技能数。
+
+### 🧭 元数据与 Agent 入口
+
+- **成熟度只剩一个字段**:`hpp_maturity`(L1/L2/L3)改名 `hpp_stage`——它是「最早在哪个 Agent 阶段采用」,不是成熟度;`maturity`(battle-tested/beta/experimental)是唯一成熟度字段。站点分别显示 Maturity 和 Stage。
+- **数量与表格由 CI 保证**:README 两份成熟度表逐行对照 frontmatter;AGENTS.md 里的条目/骨架/组合/方案数对照实际文件;站点首页不再写死「15 条公约」。
+- **AGENTS.md 改成路由表**:「上下文预算」列出大文件的读法,「任务路由」按症状指到公约(原来有 5 条公约从这里找不到,包括 budget-guardrail),「维护本仓库」给出改什么读什么跑什么。`tests/test_agents_md.py` 检查路径存在、每条公约有路由、文件 ≤ 8KB、>40KB 的文件必须登记读法。AGENTS.md 也是行为回归的系统提示,这一改会影响回归结果。
+
+### ⚖️ LLM-as-judge(可选,默认关闭)
+
+- 新增 `scripts/llm_judge.py`:每条 assertion → MUST、每条 forbidden → MUST_NOT 的**二值 rubric**,不打分。MUST 必须附回答中**逐字存在**的引文,由代码核对;回复无法解析、漏条目、后端报错一律 FAIL;被评审的回答放进随机标签区块,区块内的指令视为数据。
+- `run_regression.py --judge keyword|llm|both`:默认 `keyword` 不变;`both` 需两者都 PASS,分歧单列进报告。判定按 sha256 缓存进 `JUDGMENTS.json`,`--judge-backend replay` 离线重判;CI 发现录制里有 `JUDGMENTS.json` 就自动启用。
+- `llm_judge.py calibrate`:8 类用例,**每一类**都 ≥95% 才算可当门禁。除机械生成的对照外,`tests/calibration/cases.json` 收录 20 条手写难例(10 条同义改写、10 条隐性违规),外加自动生成的「断言全被否定」33 条,这三类关键词判定按构造全错;测试会校验每条难例确实能骗过关键词判定。`export-disagreements` 把真实运行中的分歧导成待人工标注的用例。
+
+### ⚠️ 不兼容 / 需要手动处理
+
+- 自定义公约的 frontmatter 若用了 `hpp_maturity`,改成 `hpp_stage`(`check_docs_consistency.py` 会报错)。
+- 依赖 `hpp audit` 分数的门禁:v2.0 分数整体会下降(模板不再能刷分),跨模型版本的分数不可比,按新分数重定 `fail-under`。
+- 按旧 README 装过的用户:运行 `cli/hpp install`,删掉 `~/.hermes/skills/hermes-production-patterns/*.md` 平铺残留。
+- 首批行为录制需要手动生成并提交,见 `tests/recordings/README.md`。
+
 ## v2.5.4 (2026-10-18)
 
 ### 🏷️ 发布一直是手工的，于是它停了

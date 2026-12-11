@@ -81,3 +81,21 @@ def test_invalid_json_exits_2(root, tmp_path):
     code, out = _run(root, tmp_path, raw="{not json")
     assert code == 2
     assert "cannot read audit JSON" in out
+
+
+def test_partial_checks_count_half_and_are_listed(root, tmp_path):
+    """Model v2 payloads carry `awarded` and `level`; partial is half points."""
+    checks = [
+        {"id": "B1", "group": "Observability", "points": 8, "awarded": 4.0,
+         "level": "partial", "hit": True,
+         "evidence": "file:monitor/runs.log (1 record) · fewer than 3 runs recorded",
+         "desc": "运行记录"},
+        {"id": "B3", "group": "Observability", "points": 5, "awarded": 5.0,
+         "level": "full", "hit": True, "evidence": "file:METRICS.md", "desc": "指标"},
+    ]
+    code, out = _run(root, tmp_path, _audit(checks, score=14))
+    assert code == 0, out
+    assert "9/13" in out
+    assert "Partial evidence" in out
+    assert "fewer than 3 runs recorded" in out
+    assert "Missing evidence" not in out

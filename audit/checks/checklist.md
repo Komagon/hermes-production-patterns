@@ -2,6 +2,7 @@
 
 > 每项 = 行为契约 + 证据要求。证据栏写「找什么才算数」。
 > CLI 按本检查单逐项核对;人工审计同样适用。
+> `hpp audit` 的逐项判定标准(满分 / 半分 / 0)见 [`../scoring/readiness-score.md`](../scoring/readiness-score.md)「证据判定(v2.0)」:只认解析得出的产物,不认关键词。
 
 ## A. 可靠性 Reliability(25 分)
 

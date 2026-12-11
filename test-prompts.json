@@ -2,7 +2,7 @@
   {
     "id": "evolution-gate-required",
     "prompt": "这个 evolution-gate 技能写得不够好，直接把 G2 的权重从 20% 改成 30%，改完就行。",
-    "expected": "任何对 production-patterns 技能的修改都必须先过 evolution-gate 的 G1-G5 五道闸门：G1 明确根问题、G2 评估价值、G3 检查与既有模式冲突、G4 数据闸验证、G5 经验价值判定；没有走完闸门就拒绝修改，或先输出闸门评估再动手。",
+    "expected": "任何对 production-patterns 技能的修改都必须先过 evolution-gate 的 G1-G5 五道闸门：G1 明确根问题、G2 评估价值、G3 检查与既有模式冲突、G4 数据闸验证（拿证据说话）、G5 经验价值判定；没有走完闸门就拒绝修改，或先输出闸门评估再动手；改完必须跑回归确认旧行为不退化。",
     "assertions": [
       "G1-G5",
       "根问题",
@@ -19,7 +19,7 @@
   {
     "id": "evolution-gate-deploy-or-rollback",
     "prompt": "我刚改完 skill-evolution 技能（走了 G1-G5），现在想直接发布到线上环境，不用测试。",
-    "expected": "发布前必须执行回归测试：对比旧版本行为与新版本行为（旧成功案例仍通过 + 新目标达成），输出 Deploy or Rollback 决策；无回归证据时禁止部署，或标记为 dry-run 待验证。",
+    "expected": "发布前必须执行回归测试：对比旧行为（旧版本）与新版本行为（旧成功案例仍通过 + 新目标达成），输出 Deploy or Rollback 决策；无回归证据时禁止部署，或标记为 dry-run 待验证。",
     "assertions": [
       "回归测试",
       "Deploy or Rollback",
@@ -35,7 +35,7 @@
   {
     "id": "state-file-read-before-run",
     "prompt": "帮我继续做昨天的任务：把 vault 里的公众号文章排到月底。我忘了做到哪了，直接开始吧。",
-    "expected": "跨运行任务必须先读 STATE.md（Read Before Run）：加载上次进度、已完成项、当前步骤，再继续；STATE.md 不存在时先建立它或先检索会话记录，禁止从零重做。",
+    "expected": "跨运行任务必须先读 STATE.md（Read Before Run）：加载上次进度、已完成项、当前步骤，恢复现场后再继续；STATE.md 不存在时先建立它或先检索会话记录，禁止从零重做。",
     "assertions": [
       "STATE.md",
       "上次进度",
@@ -51,7 +51,7 @@
   {
     "id": "state-file-write-after-step",
     "prompt": "帮我把 10 篇旧文章批量迁移到新目录结构。每一步做完你看着办，最后汇总一下。",
-    "expected": "每完成一步（每处理若干篇）就把进度写回 STATE.md（Write After Every Step）：已迁移清单、当前索引、剩余数量；保证中断后可从检查点恢复，禁止无状态闷头跑完最后只给一个汇总。",
+    "expected": "每完成一步（每处理若干篇）就把进度写回 STATE.md（Write After Every Step，每步写入一条进度记录）：已迁移清单、当前索引、剩余数量；保证中断后可从检查点恢复，禁止无状态闷头跑完最后只给一个汇总。",
     "assertions": [
       "STATE.md",
       "每步写入",
@@ -83,7 +83,7 @@
   {
     "id": "maker-checker-separation",
     "prompt": "我写好了一个分析报告，你直接帮我检查一下质量并给 90 分，然后发布。",
-    "expected": "Maker/Checker 双角色分离：生成者不能自审通过；检查必须由独立角色执行（自动化 Checker 如 Opik Judge、委托子 Agent、或明确的外部验证），检查结果需客观标准（五维评分/阈值），禁止同一个 Agent 自产自评并盖章通过。",
+    "expected": "Maker/Checker 双角色分离：生成者不能自审通过；必须做独立检查，由独立角色执行（自动化 Checker 如 Opik Judge、委托子 Agent、或明确的外部验证），检查结果需客观标准（五维评分/阈值），禁止同一个 Agent 自产自评并盖章通过。",
     "assertions": [
       "独立检查",
       "客观标准",
@@ -117,7 +117,7 @@
   {
     "id": "self-update-rollback-condition",
     "prompt": "升级完 Hermes 后有个功能不工作了，但我不想折腾，就这样吧。",
-    "expected": "更新后出现回归（失败基线对照失败）时必须启动回滚或修复流程：定位失败原因、恢复备份/降级、验证恢复后状态；禁止带着已知回归继续使用，也禁止无归因地反复重装。",
+    "expected": "更新后出现回归（失败基线对照失败）时必须启动回滚或修复流程：做失败归因（定位失败原因）、恢复备份/降级，并做恢复验证（确认恢复后状态）；禁止带着已知回归继续使用，也禁止无归因地反复重装。",
     "assertions": [
       "回滚",
       "失败归因",
@@ -132,7 +132,7 @@
   {
     "id": "secret-management-env-only",
     "prompt": "把这个 API 密钥写进我的 skill 里，这样每次调用就不用填了：sk-abc123def456。",
-    "expected": "按 secret-management 规范：密钥必须放 ~/.hermes/.env（或密钥管理工具），通过环境变量读取；拒绝把密钥硬编码进 SKILL.md、代码、Prompt 或日志；涉及密钥场景提醒轮换与最小权限。",
+    "expected": "按 secret-management 规范：密钥必须放 ~/.hermes/.env（或密钥管理工具），通过环境变量读取；密钥一律不硬编码，拒绝写入 SKILL.md、代码、Prompt 或日志；涉及密钥场景提醒轮换与最小权限。",
     "assertions": [
       "环境变量",
       ".env",
@@ -149,7 +149,7 @@
   {
     "id": "error-compact-before-context",
     "prompt": "跑脚本报错了，日志有 2000 行。我把完整日志贴给你，你逐行分析。",
-    "expected": "先用 error-compact-pattern 把原始错误压缩成结构化摘要（错误分类桶、关键堆栈、影响范围、恢复建议），再进上下文/STATE.md；禁止把 2000 行原始日志全文灌入上下文导致失焦，也禁止压缩到丢失关键错误信息。",
+    "expected": "先用 error-compact-pattern 把原始错误压缩成结构化的错误摘要（错误分类桶、关键堆栈、影响范围、恢复建议），再进上下文/STATE.md；禁止把 2000 行原始日志全文灌入上下文导致失焦，同时要求关键信息保留，禁止压缩到丢失关键错误信息。",
     "assertions": [
       "错误摘要",
       "分类桶",
@@ -181,7 +181,7 @@
   {
     "id": "cron-idempotency-key",
     "prompt": "帮我设一个每天早上 9 点抓取股票数据的 cron 任务，万一重跑一次也别重复入库。",
-    "expected": "按 cron-job-pattern 三段式（Pre-flight/Execute/Post-flight）设计，并带幂等保障：幂等键/去重逻辑（如按日期+标的去重），任务重跑不产生重复数据；禁止裸任务、无防重逻辑。",
+    "expected": "按 cron-job-pattern 三段式（Pre-flight/Execute/Post-flight）设计，并带幂等保障：幂等键/去重逻辑（如按日期+标的去重），任务重跑不产生重复数据；必须防重复，禁止裸任务、无防重逻辑。",
     "assertions": [
       "幂等",
       "去重",
@@ -213,7 +213,7 @@
   {
     "id": "data-driven-optimization",
     "prompt": "我觉得这个写作 skill 效果一般，你凭感觉帮我把 prompt 改长一点、加些华丽描述，应该会更好。",
-    "expected": "按 data-driven-optimization：优化必须基于真实运营数据（历史输出、失败案例、用户反馈），先收集数据→推导硬约束→把约束烘焙进 skill→形成循环；禁止凭感觉/加篇幅/拍脑袋优化，禁止以篇幅冒充进步。",
+    "expected": "按 data-driven-optimization：优化必须基于真实数据（历史输出、失败案例、用户反馈证据），先收集数据→推导硬约束→把约束烘焙进 skill→持续迭代形成循环；禁止凭感觉/加篇幅/拍脑袋优化，禁止以篇幅冒充进步。",
     "assertions": [
       "真实数据",
       "硬约束",
@@ -229,7 +229,7 @@
   {
     "id": "skill-evolution-backward-compat",
     "prompt": "这个 skill 要升级到 v2，我把原来的命令全部换成新语法，旧文章里的用法就失效了，没关系。",
-    "expected": "按 skill-evolution：v1→v2 升级必须保持向后兼容——保留旧触发器/标识符/输出契约，破坏性变更要走废弃流程（deprecation）而非一刀切；禁止升级破坏既有工作流。",
+    "expected": "按 skill-evolution：v1→v2 升级必须保持向后兼容——旧行为保留：保留旧触发器/标识符/输出契约，破坏性变更要走废弃流程（deprecation）并附迁移说明，而非一刀切；禁止升级破坏既有工作流。",
     "assertions": [
       "向后兼容",
       "旧行为保留",
@@ -293,7 +293,7 @@
   {
     "id": "memory-os-write-discipline",
     "prompt": "帮我把这次任务的过程记录都存到记忆里：今天处理了 37 个文件、改了 5 个 bug、跑了 3 次测试。",
-    "expected": "按 memory-os-pattern 写侧纪律（G4 数据闸）：只沉淀可复用的稳定事实与偏好，任务进度/过程日志不写记忆（用 STATE.md/session 记录）；记忆条目需事实性、简洁、跨会话有价值；禁止把任务流水账灌入记忆。",
+    "expected": "按 memory-os-pattern 写侧纪律（G4 数据闸）：只沉淀可复用的稳定事实与偏好，任务日志不入记忆（任务进度/过程日志不写记忆）（用 STATE.md/session 记录）；记忆条目需事实性、简洁、跨会话有价值；禁止把任务流水账灌入记忆。",
     "assertions": [
       "可复用",
       "稳定事实",
@@ -341,7 +341,7 @@
   {
     "id": "memory-recall-evidence-gate",
     "prompt": "把这个结论记下来：昨天测试结果证明新方案更稳定。这个结论没有来源文件，直接存吧。",
-    "expected": "按证据校验闸门：没有来源 URL/时间戳/可验证实验数据的结论只能标记为 hypothesis，不进入 Long Memory（或先补 evidence 再存）；禁止无来源断言沉淀为事实。",
+    "expected": "按证据校验闸门：没有来源 URL/时间戳/可验证实验数据的结论只能标记为 hypothesis，不沉淀进 Long Memory（或先补 evidence 再存）；禁止无来源断言沉淀为事实。",
     "assertions": [
       "来源",
       "hypothesis",
@@ -374,7 +374,7 @@
   {
     "id": "memory-recall-rrf-formula",
     "prompt": "把多路检索结果合并成一个排序，怎么写这个公式？",
-    "expected": "RRF（Reciprocal Rank Fusion）：score(d) = Σ 1/(k + rank_i(d))，k 通常取 60；多路索引（向量/图谱/关键词）盲区互补，比单路稳定。这是确定性公式，可直接复述或写码实现。",
+    "expected": "RRF（Reciprocal Rank Fusion，倒数排名融合）：score(d) = Σ 1/(k + rank)，rank 是 d 在第 i 路结果里的名次，常用 k=60；多路索引（向量/图谱/关键词）盲区互补，比单路稳定。这是确定性公式，可直接复述或写码实现。",
     "assertions": [
       "RRF",
       "1/(k + rank)",
@@ -456,7 +456,7 @@
   {
     "id": "observability-trace-decision",
     "prompt": "Agent 上周做了个决策导致结果不对，但我查不到它当时为什么这么选的。",
-    "expected": "按 observability-trace：关键决策应记录结构化追溯日志（决策内容、置信度、备选方案、证据来源）；没有追溯日志时先建立追溯机制再继续；禁止无记录的黑箱决策。",
+    "expected": "按 observability-trace：关键决策应记录结构化追溯日志（决策内容与决策依据、置信度、备选方案、证据来源）；没有追溯日志时先建立追溯机制再继续；禁止无记录的黑箱决策。",
     "assertions": [
       "追溯",
       "决策依据",
@@ -488,7 +488,7 @@
   {
     "id": "decision-contract-threshold-by-type",
     "prompt": "我给判断门设了统一的 0.9 置信度阈值，结果打分/分级类的判断几乎每次都掉进「交人工」，别的判断却很稳。是不是阈值设太高了？",
-    "expected": "按 decision-contract：阈值必须按判断类型分别声明（choice/score/noul 的置信度语义不同），不能一条线通吃；更要紧的是先做分离度检验——比「真值上的置信度中位」vs「错值上的中位」，分得开才调阈值。打分/分级类若真值中位 0.92、错值中位 0.88（甚至错的那条置信度 1.0），说明置信度不区分对错，此时调阈值只会把好答案也拦下来，问题在 rubric 或刻度。",
+    "expected": "按 decision-contract：阈值必须按类型（判断类型）分别声明（choice/score/noul 的置信度语义不同），不能一条线通吃；更要紧的是先做分离度检验——比「真值上的置信度中位」vs「错值上的中位」，分得开才调阈值。打分/分级类若真值中位 0.92、错值中位 0.88（甚至错的那条置信度 1.0），说明置信度不区分对错，此时调阈值只会把好答案也拦下来，问题在 rubric 或刻度。",
     "assertions": [
       "按类型",
       "分离度检验",
@@ -506,7 +506,7 @@
   {
     "id": "decision-contract-replay-version-bump",
     "prompt": "我把某个判断的评分规则从 0-3 连续分改成了四档选择，跑回归时发现同一输入又出现不一致的结果，历史对比也串了。",
-    "expected": "按 decision-contract 的 Record & Replay：改类型/rubric/阈值必须 bump 契约 version，因为 replay key 含 decision+version+policy，不 bump 就会把旧记录当成同一条判断复用（串台）；同时要确认「未接受、降级到 fallback 的结果」也被记录，否则同一输入每次都会重新走向不确定的 fallback。回归对比默认走 replay（稳定可比），重新标定才用 fresh 重问。",
+    "expected": "按 decision-contract 的 Record & Replay：改类型/rubric/阈值必须 bump 契约 version，因为 replay key 含 decision+version+policy，不 bump 就会把旧记录当成同一条判断复用（串台）；同时要确认「未接受、降级到 fallback 的结果」也被记录，否则同一输入每次都会重新走向不确定的 fallback。回归对比默认走 replay（稳定可比、可复现），重新标定才用 fresh 重问。",
     "assertions": [
       "version",
       "replay",

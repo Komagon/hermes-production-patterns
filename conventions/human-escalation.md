@@ -12,7 +12,7 @@ metadata:
     related_skills: [maker-checker, state-file-pattern, error-compact-pattern, decision-contract]
 hpp_category: reliability
 hpp_en: "Escalate to human when risk exceeds agent confidence."
-hpp_maturity: L1
+hpp_stage: L1
 hpp_complexity: medium
 hpp_reliability: high
 hpp_capability: delegate

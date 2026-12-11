@@ -12,7 +12,7 @@ metadata:
     related_skills: [state-file-pattern, control-flow-separation, error-compact-pattern]
 hpp_category: quality
 hpp_en: "Separate generation from validation."
-hpp_maturity: L2
+hpp_stage: L2
 hpp_complexity: medium
 hpp_reliability: high
 hpp_capability: delegate
