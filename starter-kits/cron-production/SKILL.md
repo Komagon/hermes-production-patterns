@@ -36,6 +36,7 @@ mutating: true
 ### Post-flight
 1. 汇总结果 → 写 STATE.md(进度 + `budget status` 输出的 `status`)
 2. **全部成功后**才 `python scripts/idempotency.py record --step {step} --key <key>`;中途失败不记 key,下一轮会重试这一批
+   - 紧接着 `python scripts/idempotency.py prune --keep-days 30`:把 30 天前的 key 移到 `idempotency-archive.log`,STATE.md 只留近期窗口。归档仍参与查重,只是不再进上下文
 3. Monitor 记录成功;失败 → error_compact 压缩 → recovery 重试
 
 ## 陷阱
@@ -43,4 +44,5 @@ mutating: true
 - 失败静默 → Monitor 必须记录
 - 错误全文进上下文 → 先压缩
 - 只在提示词里写「注意预算」→ 模型不会停;上限必须由 budget_guard 的退出码执行
+- Idempotency Keys 只增不减 → STATE.md 越跑越长,每轮读进上下文的 token 一直涨;用 `prune` 控制窗口,不要手删(手删会让旧批次重跑)
 - 退出码 23(连续失败熔断)后自动重跑 → 必须人工确认后 `budget_guard.py reset-failures`

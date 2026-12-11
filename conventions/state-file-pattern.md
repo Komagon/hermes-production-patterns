@@ -1,7 +1,7 @@
 ---
 name: state-file-pattern
 description: "STATE.md 跨运行状态管理 — Read Before Run, Write After Every Step"
-version: 1.1.1
+version: 1.2.0
 author: Komagon / Hermes Production Patterns
 license: MIT
 platforms: [linux, macos, windows]
@@ -10,7 +10,7 @@ metadata:
     tags: [production, pattern, convention, state, idempotency]
     category: conventions
     related_skills: [error-compact-pattern, maker-checker, checkpoint-pattern]
-migration: "v1.1.0 → v1.1.1:新增「变更收据(Change Receipt)」章节(借鉴 LunarResearcher harness engineering;run 结束时收敛 state+evidence+unresolved risk 三件套,给人类审 + 给下次 session 起跑)"
+migration: "v1.1.1 → v1.2.0:新增「保留期」小节(冷热两层幂等键,清理不影响去重);v1.1.0 → v1.1.1:新增「变更收据(Change Receipt)」章节(借鉴 LunarResearcher harness engineering;run 结束时收敛 state+evidence+unresolved risk 三件套,给人类审 + 给下次 session 起跑)"
 hpp_category: state
 hpp_en: "Cross-run memory: read before run, write after every step."
 hpp_maturity: L2
@@ -95,6 +95,23 @@ reports/{job-name}/STATE.md
 def should_skip(checkpoint_key: str, state: dict) -> bool:
     return checkpoint_key in state.get("idempotency_keys", [])
 ```
+
+### 保留期:STATE.md 只放近期窗口
+
+Idempotency Keys 只增不减时,STATE.md 每跑一轮就长一行,而它每轮都要读进上下文——成本随运行次数线性上涨,且越长越容易被模型读漏。但**直接删旧 key 会让旧批次被当成新批次重跑**。
+
+做法是分冷热两层:
+
+| 层 | 位置 | 谁读 |
+|:---|:---|:---|
+| 热(近 N 天) | `STATE.md` 的 `## Idempotency Keys` | 模型 + 脚本 |
+| 冷(更早) | 同目录 `idempotency-archive.log`,只追加 | 只有脚本 |
+
+- 查重同时查两层,所以清理不改变「做过没有」的结论,只让上下文变小;
+- 先追加归档、再原子重写 STATE.md:中途崩溃最多让一个 key 两边都有,不会两边都没有;
+- 窗口(默认 30 天)要大于你可能补跑的最长回溯期。
+
+实现见 `starter-kits/cron-production/scripts/idempotency.py`(`prune --keep-days 30`)。
 
 ## Lessons Learned 的使用
 

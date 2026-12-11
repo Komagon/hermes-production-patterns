@@ -9,7 +9,7 @@
 |:---|:---|:---|
 | Cron Job | `cron-config.example` | 幂等、防重复、防静默失败的调度 |
 | State File | `STATE.md` | 跨运行进度与幂等键 |
-| Idempotency Gate | `scripts/idempotency.py` | 查重与记 key 由脚本做;成功后才记,失败的批次下轮重试 |
+| Idempotency Gate | `scripts/idempotency.py` | 查重与记 key 由脚本做;成功后才记,失败的批次下轮重试;`prune` 把旧 key 移入归档,STATE.md 不无限增长 |
 | Checkpoint | `recovery/` | 中断后从断点恢复 |
 | Error Compact | `recovery/error_compact.py` | 失败不污染上下文 |
 | Monitor | `monitor/` | 失败可观测,不静默 |
@@ -36,6 +36,7 @@ Post-flight 汇总结果 → Monitor 记录成败 → 失败进入 recovery
 ## 验证
 
 - [ ] 手动重跑不产生重复数据(幂等键生效):同一 key 跑两次,第二次 `idempotency.py check` 退出码 10
+- [ ] 跑 `prune --keep-days 1 --today <明天>` 后,STATE.md 里的 key 移到 `idempotency-archive.log`,同一 key 再 `check` 仍是退出码 10
 - [ ] `python -m pytest tests/` 全绿(幂等 + 预算两组测试)
 - [ ] 中途 kill 后从断点恢复,不重头跑
 - [ ] 失败时 Monitor 有记录/告警,不静默

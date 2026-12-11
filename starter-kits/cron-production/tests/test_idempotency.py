@@ -105,3 +105,94 @@ def test_cli_exit_codes(state, capsys):
     assert idem.main(["check"] + base) == idem.SEEN
     assert idem.main(["record", "--state", str(state), "--step", "fetch", "--key", "a b"]) == 2
     capsys.readouterr()
+
+
+
+# ---------------------------------------------------------------------------
+# retention: STATE.md keeps a window, the archive keeps dedup
+# ---------------------------------------------------------------------------
+
+def _keys_in_state(state):
+    return idem.read_keys(state.read_text(encoding="utf-8"))
+
+
+def test_prune_moves_old_keys_and_keeps_recent_ones(state):
+    idem.record(state, "fetch", "old1", date="2026-10-01")
+    idem.record(state, "fetch", "old2", date="2026-11-01")
+    idem.record(state, "fetch", "new1", date="2026-12-10")
+    assert idem.prune(state, keep_days=30, today="2026-12-11") == 2
+    assert _keys_in_state(state) == {("fetch", "new1")}
+    archive = idem.archive_path(state).read_text(encoding="utf-8")
+    assert "- 2026-10-01: fetch: old1" in archive and "old2" in archive
+
+
+def test_pruned_batch_is_still_skipped(state):
+    """The whole point: shrinking the prompt must not re-open old batches."""
+    calls = []
+    idem.run_once(state, "fetch", "b-old", lambda: calls.append(1))
+    text = state.read_text(encoding="utf-8")
+    state.write_text(text.replace(text[text.index("- 20"):text.index("- 20") + 12],
+                                  "- 2026-01-01"), encoding="utf-8")
+    idem.prune(state, keep_days=30, today="2026-12-11")
+    assert ("fetch", "b-old") not in _keys_in_state(state)
+    assert idem.run_once(state, "fetch", "b-old", lambda: calls.append(1)) == "skipped"
+    assert idem.record(state, "fetch", "b-old") is False
+    assert calls == [1]
+
+
+def test_prune_leaves_everything_else_untouched(state):
+    idem.record(state, "fetch", "old", date="2026-01-01")
+    before = state.read_text(encoding="utf-8")
+    idem.prune(state, keep_days=30, today="2026-12-11")
+    after = state.read_text(encoding="utf-8")
+    assert after == before.replace("- 2026-01-01: fetch: old\n", "")
+
+
+def test_prune_is_idempotent_and_archive_has_no_duplicates(state):
+    idem.record(state, "fetch", "old", date="2026-01-01")
+    assert idem.prune(state, keep_days=30, today="2026-12-11") == 1
+    assert idem.prune(state, keep_days=30, today="2026-12-11") == 0
+    assert idem.archive_path(state).read_text(encoding="utf-8").count("fetch: old") == 1
+
+
+def test_crash_between_archive_and_rewrite_loses_nothing(state):
+    """Archive-first ordering: a key may end up in both places, never in neither."""
+    idem.record(state, "fetch", "k", date="2026-01-01")
+    idem.archive_path(state).write_text("- 2026-01-01: fetch: k\n", encoding="utf-8")
+    assert idem.seen(state, "fetch", "k")
+    assert idem.prune(state, keep_days=30, today="2026-12-11") == 1
+    assert idem.archive_path(state).read_text(encoding="utf-8").count("fetch: k") == 1
+    assert idem.seen(state, "fetch", "k")
+
+
+def test_prune_without_old_keys_writes_nothing(state):
+    idem.record(state, "fetch", "new", date="2026-12-10")
+    before = state.read_bytes()
+    assert idem.prune(state, keep_days=30, today="2026-12-11") == 0
+    assert state.read_bytes() == before
+    assert not idem.archive_path(state).exists()
+
+
+def test_prune_keeps_crlf(tmp_path):
+    p = tmp_path / "STATE.md"
+    p.write_bytes(b"# S\r\n\r\n## Idempotency Keys\r\n- 2026-01-01: fetch: a\r\n"
+                  b"- 2026-12-10: fetch: b\r\n\r\n## Progress\r\n")
+    idem.prune(p, keep_days=30, today="2026-12-11")
+    raw = p.read_bytes()
+    assert b"fetch: a" not in raw and b"- 2026-12-10: fetch: b\r\n" in raw
+    assert b"\n" not in raw.replace(b"\r\n", b"")
+
+
+@pytest.mark.parametrize("bad", [0, -1])
+def test_keep_days_must_be_positive(state, bad):
+    with pytest.raises(idem.IdempotencyError):
+        idem.prune(state, keep_days=bad)
+
+
+def test_prune_cli(state, capsys):
+    idem.record(state, "fetch", "old", date="2026-01-01")
+    assert idem.main(["prune", "--state", str(state), "--keep-days", "30",
+                      "--today", "2026-12-11"]) == 0
+    assert idem.main(["check", "--state", str(state), "--step", "fetch",
+                      "--key", "old"]) == idem.SEEN
+    capsys.readouterr()
