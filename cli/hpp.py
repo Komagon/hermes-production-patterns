@@ -54,7 +54,8 @@ KITS = [
 ADDPABLE = {
     "maker-checker": (
         ["starter-kits/maker-checker/maker", "starter-kits/maker-checker/checker",
-         "starter-kits/maker-checker/schemas", "starter-kits/maker-checker/regression"],
+         "starter-kits/maker-checker/schemas", "starter-kits/maker-checker/regression",
+         "starter-kits/maker-checker/orchestrator"],
         "Maker/Checker 双角色分离 + schema + red-flags + 反测",
     ),
     "error-compact": (
@@ -70,7 +71,7 @@ ADDPABLE = {
         "检查点模式:长任务断点续跑",
     ),
     "cron-production": (
-        ["starter-kits/cron-production/monitor"],
+        ["starter-kits/cron-production/monitor", "starter-kits/cron-production/budget"],
         "监控与恢复骨架(monitor/)",
     ),
 }

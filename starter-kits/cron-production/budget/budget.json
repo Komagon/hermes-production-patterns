@@ -1,0 +1,17 @@
+{
+  "_comment": "预算护栏配置。budget_guard.py 只读本文件;改阈值改这里,不要改脚本。数值是示例,按你的任务实测后调整。",
+  "period": "daily",
+  "period_limit_tokens": 200000,
+  "per_run_limit_tokens": 50000,
+  "max_iterations": 50,
+  "max_consecutive_failures": 3,
+  "thresholds": {
+    "warning": 0.8,
+    "degraded": 0.9
+  },
+  "degrade": {
+    "model": "{cheaper-model}",
+    "retry_max": 1,
+    "note": "降级时 orchestrator 按这里切换模型/降低重试"
+  }
+}

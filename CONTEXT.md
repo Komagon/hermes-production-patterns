@@ -35,13 +35,23 @@
 
 ### ADR-001：Maker 和 Checker 必须独立 Agent 会话
 - **背景**：同一上下文中自我验证会导致 checker 为 maker 的错误找理由
-- **方案**：Maker 和 Checker 使用不同的 Agent 实例（可不同模型），通过 STATE.md 传数据
+- **方案**：Maker 和 Checker 使用不同的 Agent 实例（可不同模型），通过 write-once 产物交接（`runs/<run>/draft.vN.json` / `verdict.vN.json`，见 ADR-004），不经过 STATE.md
 - **后果**：+1 次 API 调用，但质量提升显著；建议 Maker 用强推理模型，Checker 用够用就行
 
 ### ADR-002：STATE.md 使用文件锁保证原子写入
 - **背景**：多个 Cron 任务可能同时写 STATE.md，导致状态损坏
 - **方案**：`scripts/atomic_state_write.py` 用文件锁 + 临时文件 + rename 策略
 - **后果**：写性能降低但安全——STATE.md 损坏的后果远大于写入延迟
+
+### ADR-004：单写者——Agent 之间不共享可写文件
+- **背景**：ADR-001 原方案让 Maker/Checker 通过 STATE.md 传数据，与失败复盘「两个 Agent 互相覆盖 STATE.md」是同一个结构；ADR-002 的文件锁只保证单次写入原子，挡不住两次「先读后写」交错
+- **方案**：每个文件只有一个写者。Agent 之间的交接用只写一次的产物（独占创建，带被判产物的 sha256）；STATE.md 只由 orchestrator 写；预算账本 `budget/ledger.json` 只由 `budget_guard.py` 写
+- **后果**：多一层 orchestrator 调度（`starter-kits/maker-checker/orchestrator/handoff.py`）；换来的是「谁覆盖了谁」这类问题在结构上不可能发生，而不是靠锁的时序碰运气
+
+### ADR-005：预算与迭代上限由进程退出码执行
+- **背景**：失败复盘「一夜烧掉 $47 token」——提示词里的预算提醒拦不住重试循环
+- **方案**：`starter-kits/cron-production/budget/budget_guard.py` 在 Pre-flight 和每一步检查迭代数、单次 token、周期 token、连续失败数，超限以 ≥20 的退出码停止；不依赖调度器是否提供同类参数
+- **后果**：每步多一次本地脚本调用（毫秒级）；连续失败熔断后需要人工 `reset-failures`，这是有意的
 
 ### ADR-003：成熟度分级 L1→L2→L3
 - **背景**：新 Cron 任务直接跑 L3 自动模式风险太高
