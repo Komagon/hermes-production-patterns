@@ -75,33 +75,538 @@ ADDPABLE = {
     ),
 }
 
+CHECK_VERSION = "2.0"
+
+# ---------------------------------------------------------------------------
+# Audit — evidence is structure, not vocabulary
+# ---------------------------------------------------------------------------
+#
+# v1 scored a check when a keyword appeared anywhere in the project, so a
+# README saying 「本项目暂无 idempotency、没有 monitor、无 checkpoint……」 was
+# graded 100/100 Production Ready. Every check below parses an artifact
+# (STATE.md sections, run-log records, JSON schemas, regression entries, test
+# functions) and asks whether it holds real, filled-in data that is wired to
+# something. Prose earns nothing, whatever words it uses.
+#
+# Each check returns one of three levels (audit/scoring/readiness-score.md):
+#   full     the artifact exists, is filled in, and is wired up    → all points
+#   partial  the artifact exists but is a template or unwired      → half points
+#   none     no structural evidence                                → 0
+#
+# Known limits, stated so nobody mistakes the score for more than it is: code
+# references are matched on non-comment lines, so a docstring can still name
+# an identifier; and a hand-written run log is indistinguishable from a real
+# one. The audit proves a project *has the parts*, not that they work — that
+# is what tests and the behavioural regression are for.
+
+FULL, PARTIAL, NONE = "full", "partial", "none"
+AUDIT_SELF_MARKER = "def run_audit(root: Path) -> dict:"
+_LEVEL_FACTOR = {FULL: 1.0, PARTIAL: 0.5, NONE: 0.0}
+
+AUDIT_SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "site", ".tox"}
+CODE_SUFFIXES = {".py", ".sh", ".bash", ".js", ".mjs", ".ts"}
+CONFIG_SUFFIXES = {".yaml", ".yml", ".toml", ".json", ".ini", ".cfg", ".example", ".env"}
+
+# Template markers. Applied to data files only — never to code, where `__`
+# and `{}` are ordinary syntax.
+PLACEHOLDER_RE = re.compile(
+    r"\{[^{}\n]{1,40}\}|[(（]填[)）]|_{2,}|\bxx\b|☐|\bTODO\b|\bTBD\b|<[^<>\n!]{1,20}>",
+    re.IGNORECASE,
+)
+ISO_TS_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
+STATE_KEY_RE = re.compile(
+    r"^(?:[-*]\s*)?\d{4}-\d{2}-\d{2}:\s*[A-Za-z0-9_.-]+:\s*[A-Za-z0-9_.-]+\s*$"
+)
+RUN_RECORD_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]?[\d:.+\-Z]*\s*\|\s*([A-Za-z_]+)\s*\|")
+FAIL_STATUSES = {"fail", "failed", "failure", "error", "timeout", "escalated", "aborted", "crash"}
+LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)、])\s+\S")
+GATE_VERDICT_RE = re.compile(r"\b(PASS|FAIL|Deploy|Rollback)\b|通过|拒绝|回滚|✅|❌|☑|✔|\[x\]", re.IGNORECASE)
+METRIC_VALUE_RE = re.compile(r"[\w.-]+\s*[=:：]\s*-?\d+(?:\.\d+)?\s*(?:%|ms|s|min|h)?(?![\w.])")
+
+
+def _has_placeholder(text: str) -> bool:
+    return bool(PLACEHOLDER_RE.search(text))
+
+
+def _strip_html_comments(text: str) -> str:
+    return re.sub(r"<!--.*?-->", "", text, flags=re.S)
+
+
+class _Project:
+    """Read every file once; expose the views the checks need."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.files = []  # (rel, text)
+        for f in sorted(root.rglob("*")):
+            if not f.is_file() or f.is_symlink():
+                continue
+            if any(part in AUDIT_SKIP_DIRS for part in f.relative_to(root).parts):
+                continue
+            rel = f.relative_to(root).as_posix()
+            try:
+                text = f.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                text = ""
+            self.files.append((rel, text))
+        self.py_stems = {
+            Path(r).stem for r, _ in self.files
+            if r.endswith(".py") and not self.is_test(r)
+        }
+        self.py_names = {Path(r).name for r, _ in self.files if r.endswith(".py")}
+
+    # -- selectors ---------------------------------------------------------
+    def named(self, pattern: str, suffixes=None):
+        rx = re.compile(pattern, re.IGNORECASE)
+        for rel, text in self.files:
+            if suffixes and Path(rel).suffix.lower() not in suffixes:
+                continue
+            if rx.search(rel):
+                yield rel, text
+
+    @staticmethod
+    def is_test(rel: str) -> bool:
+        name = Path(rel).name
+        return name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py"))
+
+    def code(self):
+        for rel, text in self.files:
+            if Path(rel).suffix.lower() not in CODE_SUFFIXES:
+                continue
+            # The audit's own source names every pattern it looks for; a
+            # vendored copy of hpp must not count as the project's code.
+            if AUDIT_SELF_MARKER in text:
+                continue
+            yield rel, text
+
+    def tests(self):
+        for rel, text in self.files:
+            if self.is_test(rel) and re.search(r"^\s*def test_\w+", text, re.M):
+                yield rel, text
+
+    # -- predicates --------------------------------------------------------
+    @staticmethod
+    def code_lines(text: str) -> str:
+        """Code with full-line comments removed."""
+        keep = []
+        for line in text.splitlines():
+            s = line.strip()
+            if s.startswith(("#", "//", "/*", "*")):
+                continue
+            keep.append(line)
+        return "\n".join(keep)
+
+    def code_matching(self, pattern: str, include_tests=False):
+        rx = re.compile(pattern, re.IGNORECASE)
+        for rel, text in self.code():
+            if not include_tests and self.is_test(rel):
+                continue
+            if rx.search(self.code_lines(text)):
+                yield rel
+
+    def exercises_project_code(self, text: str) -> bool:
+        """A test that imports or executes a module that lives in the project."""
+        for m in re.finditer(r"^\s*(?:from|import)\s+([A-Za-z_]\w*)", text, re.M):
+            if m.group(1) in self.py_stems:
+                return True
+        for m in re.finditer(r"([A-Za-z0-9_\-]+\.py)\b", text):
+            if m.group(1) in self.py_names and not m.group(1).startswith("test_"):
+                return True
+        return False
+
+    def tests_about(self, pattern: str):
+        """(wired, vacuous) test files with a test *named* after `pattern`.
+
+        Matching the name, not the body, is deliberate: a body-level match let
+        any test that happened to say "skip" or "recover" count as an
+        idempotency or resume test.
+        """
+        rx = re.compile(pattern, re.IGNORECASE)
+        wired, vacuous = [], []
+        for rel, text in self.tests():
+            names = re.findall(r"^\s*def (test_\w+)", text, re.M)
+            if not (rx.search(Path(rel).stem) or any(rx.search(n) for n in names)):
+                continue
+            (wired if self.exercises_project_code(text) else vacuous).append(rel)
+        return wired, vacuous
+
+
+def _sections(text: str) -> dict:
+    out, cur = {}, None
+    for line in _strip_html_comments(text).splitlines():
+        if line.startswith("## "):
+            cur = line[3:].strip()
+            out[cur] = []
+        elif cur is not None:
+            out[cur].append(line)
+    return out
+
+
+def _state_files(p: _Project):
+    return list(p.named(r"(^|/)STATE\.md$|\.state\.md$", {".md"}))
+
+
+def _run_records(p: _Project):
+    recs = []
+    for rel, text in p.named(r"(^|/)(monitor|logs?)/|runs?[._-]?log|\.jsonl$", {".log", ".jsonl", ".txt"}):
+        for line in text.splitlines():
+            s = line.strip()
+            if not s or s.startswith("#"):
+                continue
+            m = RUN_RECORD_RE.match(s)
+            if m:
+                recs.append((rel, m.group(1).lower()))
+                continue
+            if s.startswith("{"):
+                try:
+                    obj = json.loads(s)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict) and obj.get("status"):
+                    recs.append((rel, str(obj["status"]).lower()))
+    return recs
+
+
+def _table_rows(text: str):
+    rows = []
+    for line in text.splitlines():
+        s = line.strip()
+        if not (s.startswith("|") and s.endswith("|")):
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
+            continue
+        rows.append(cells)
+    return rows[1:] if rows else []  # drop header
+
+
+def _ev(level, *parts):
+    return level, " · ".join(x for x in parts if x)
+
+
+# -- the fifteen checks -------------------------------------------------------
+
+def _a1(p):
+    keys = []
+    for rel, text in _state_files(p):
+        body = _sections(text).get("Idempotency Keys", [])
+        real = [l for l in body if STATE_KEY_RE.match(l.strip()) and not _has_placeholder(l)]
+        if real:
+            keys.append(f"{rel} ({len(real)} keys)")
+    code = list(p.code_matching(r"idempoten|Idempotency Keys"))
+    if keys and code:
+        return _ev(FULL, "file:" + keys[0], "code:" + code[0])
+    if keys:
+        return _ev(PARTIAL, "file:" + keys[0], "no code reads the keys")
+    if code:
+        return _ev(PARTIAL, "code:" + code[0], "no STATE.md holds real keys")
+    return NONE, ""
+
+
+def _a2(p):
+    wired, vacuous = p.tests_about(r"idempoten|dedup|rerun|run_twice")
+    if wired:
+        return _ev(FULL, "test:" + wired[0])
+    if vacuous:
+        return _ev(PARTIAL, "test:" + vacuous[0], "test does not import or run project code")
+    return NONE, ""
+
+
+def _a3(p):
+    alert_line = re.compile(r"""^\s*["']?alert[\w-]*["']?\s*[:=]\s*(.+?)\s*,?\s*$""", re.I | re.M)
+    cfg_real, cfg_tmpl = [], []
+    for rel, text in p.files:
+        suf = Path(rel).suffix.lower()
+        if suf not in CONFIG_SUFFIXES and "config" not in rel.lower():
+            continue
+        for m in alert_line.finditer(text):
+            val = m.group(1).split("#", 1)[0].strip().strip("\"'").lower()
+            if not val or val in ("false", "no", "off", "0", "null", "none", "~"):
+                continue
+            (cfg_tmpl if _has_placeholder(val) else cfg_real).append(rel)
+    code = list(p.code_matching(r"\b(alert|notify|send_message|webhook)\w*\s*\(|runs?\.log"))
+    if cfg_real and code:
+        return _ev(FULL, "config:" + cfg_real[0], "code:" + code[0])
+    if cfg_real or cfg_tmpl or code:
+        where = (cfg_real or cfg_tmpl or [None])[0]
+        return _ev(PARTIAL, ("config:" + where) if where else "", ("code:" + code[0]) if code else "no code sends the alert")
+    return NONE, ""
+
+
+def _b1(p):
+    recs = _run_records(p)
+    if len(recs) >= 3:
+        return _ev(FULL, f"file:{recs[0][0]} ({len(recs)} records)")
+    if recs:
+        return _ev(PARTIAL, f"file:{recs[0][0]} ({len(recs)} record)", "fewer than 3 runs recorded")
+    return NONE, ""
+
+
+def _b2(p):
+    failed = [r for r in _run_records(p) if r[1] in FAIL_STATUSES]
+    if failed:
+        return _ev(FULL, f"file:{failed[0][0]} (status={failed[0][1]})")
+    for rel, text in _state_files(p):
+        for line in _sections(text).get("Recovery", []):
+            m = re.search(r"\*\*Last failure\*\*:\s*(.+)", line)
+            if m and m.group(1).strip() not in ("", "—", "-", "none", "None") and not _has_placeholder(m.group(1)):
+                return _ev(FULL, f"file:{rel} (Last failure recorded)")
+    code = list(p.code_matching(r"compact_error|error_class|recoverable|max_retries|backoff"))
+    if code:
+        return _ev(PARTIAL, "code:" + code[0], "failure handling exists but no failure was ever recorded")
+    return NONE, ""
+
+
+def _b3(p):
+    best = None
+    for rel, text in p.named(r"metric", {".md", ".csv", ".json"}):
+        rows = [r for r in _table_rows(text) if len(r) >= 2 and r[0]]
+        with_data = [r for r in rows if any(re.search(r"\d", c) for c in r[1:]) and not _has_placeholder("|".join(r))]
+        lvl = FULL if len(with_data) >= 3 else PARTIAL if rows else None
+        if lvl and (best is None or lvl == FULL):
+            best = (lvl, rel, len(rows), len(with_data))
+            if lvl == FULL:
+                break
+    if not best:
+        return NONE, ""
+    lvl, rel, n, d = best
+    return _ev(lvl, f"file:{rel} ({n} metrics, {d} with values)", "" if lvl == FULL else "metrics defined but not measured")
+
+
+def _c1(p):
+    partial = None
+    required = ("Current Run", "Progress")
+    for rel, text in _state_files(p):
+        secs = _sections(text)
+        if not all(s in secs for s in required):
+            continue
+        run = "\n".join(secs["Current Run"])
+        m = re.search(r"\*\*Last run\*\*:\s*(.+)", run)
+        if m and ISO_TS_RE.search(m.group(1)) and not _has_placeholder(m.group(1)):
+            return _ev(FULL, f"file:{rel} (last run {m.group(1).strip()[:25]})")
+        partial = partial or rel
+    if partial:
+        return _ev(PARTIAL, f"file:{partial}", "STATE.md is still a template (no real Last run)")
+    return NONE, ""
+
+
+def _c2(p):
+    wired, vacuous = p.tests_about(r"checkpoint|resume|restart|recover|interrupt")
+    if wired:
+        return _ev(FULL, "test:" + wired[0])
+    code = list(p.code_matching(r"checkpoint|CHECKPOINT_EVERY|last_offset|resume_from"))
+    if code or vacuous:
+        return _ev(PARTIAL, ("code:" + code[0]) if code else ("test:" + vacuous[0]), "resume path is not exercised by a test")
+    return NONE, ""
+
+
+def _c3(p):
+    doc = None
+    for rel, text in p.named(r"rollback|runbook|(^|/)deploy", {".md", ".txt"}):
+        steps = [l for l in text.splitlines() if LIST_ITEM_RE.match(l) and not _has_placeholder(l)]
+        if len(steps) >= 3:
+            doc = (rel, len(steps))
+            break
+    mech = list(p.code_matching(r"snapshot|backup|rollback|git\s+(stash|revert|tag)"))
+    snapshots = [r for r, _ in p.files if re.search(r"(^|/)(snapshots?|backups?)/", r)]
+    if doc and (mech or snapshots):
+        return _ev(FULL, f"file:{doc[0]} ({doc[1]} steps)", ("code:" + mech[0]) if mech else "dir:" + snapshots[0])
+    if doc:
+        return _ev(PARTIAL, f"file:{doc[0]} ({doc[1]} steps)", "no snapshot/backup mechanism found")
+    if mech:
+        return _ev(PARTIAL, "code:" + mech[0], "no rollback runbook")
+    return NONE, ""
+
+
+def _is_wiring_file(p, rel: str) -> bool:
+    """Files whose references mean something is wired up (not just mentioned)."""
+    if Path(rel).suffix.lower() in CODE_SUFFIXES | CONFIG_SUFFIXES:
+        return AUDIT_SELF_MARKER not in dict(p.files).get(rel, "")
+    return bool(re.search(r"(PROMPT|SKILL)[^/]*\.md$|(^|/)(checker|verifier|maker)s?/", rel, re.I))
+
+
+def _d1(p):
+    found = None
+    for rel, text in p.named(r"schema[^/]*\.json$", {".json"}):
+        try:
+            obj = json.loads(text)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict) or not ("$schema" in obj or ("type" in obj and "properties" in obj)):
+            continue
+        name = Path(rel).name
+        refs = [r for r, t in p.files if r != rel and name in t and _is_wiring_file(p, r)]
+        if refs:
+            return _ev(FULL, f"file:{rel}", f"referenced by {refs[0]}")
+        found = found or rel
+    if found:
+        return _ev(PARTIAL, f"file:{found}", "valid schema but nothing references it")
+    return NONE, ""
+
+
+_CHECKER_RE = r"(^|/)(checker|verifier|reviewer|judge|critic)s?(/|[^/]*\.(md|txt)$)"
+_MAKER_RE = r"(^|/)(maker|researcher|writer|generator|producer|author)s?(/|[^/]*\.(md|txt)$)"
+
+
+def _prompt_files(p, pattern):
+    return [(r, t) for r, t in p.named(pattern, {".md", ".txt"})
+            if len(t.strip()) >= MIN_EVIDENCE_BYTES and "README" not in r]
+
+
+def _d2(p):
+    checkers = _prompt_files(p, _CHECKER_RE)
+    makers = _prompt_files(p, _MAKER_RE)
+    # A file that names both roles (conventions/maker-checker.md) documents the
+    # pattern; it is neither role's prompt.
+    checkers = [x for x in checkers if "maker" not in Path(x[0]).name.lower()]
+    makers = [x for x in makers if "checker" not in Path(x[0]).name.lower()]
+    for cr, ct in checkers:
+        for mr, mt in makers:
+            if Path(cr).parent != Path(mr).parent and ct.strip() != mt.strip():
+                return _ev(FULL, f"file:{cr}", f"separate from {mr}")
+    if checkers:
+        return _ev(PARTIAL, f"file:{checkers[0][0]}", "no separate maker prompt to be independent of")
+    return NONE, ""
+
+
+def _d3(p):
+    best = None
+    for rel, text in p.named(r"red[-_ ]?flags?", {".md", ".txt", ".yaml", ".yml", ".json"}):
+        items = [l for l in text.splitlines()
+                 if LIST_ITEM_RE.match(l) and not _has_placeholder(l) and "示例" not in l and "example" not in l.lower()]
+        if len(items) >= 3:
+            return _ev(FULL, f"file:{rel} ({len(items)} rules)")
+        if items and not best:
+            best = (rel, len(items))
+    if best:
+        return _ev(PARTIAL, f"file:{best[0]} ({best[1]} rules)", "fewer than 3 concrete rules")
+    return NONE, ""
+
+
+def _e1(p):
+    partial = None
+    for rel, text in p.named(r"regression[^/]*\.json$|test-prompts[^/]*\.json$", {".json"}):
+        try:
+            obj = json.loads(text)
+        except ValueError:
+            continue
+        entries = obj
+        if isinstance(obj, dict):
+            entries = next((obj[k] for k in ("cases", "tests", "prompts", "entries") if isinstance(obj.get(k), list)), [])
+        if not isinstance(entries, list):
+            continue
+        valid = [e for e in entries if isinstance(e, dict) and str(e.get("prompt") or "").strip()
+                 and isinstance(e.get("assertions"), list) and any(str(a).strip() for a in e["assertions"])]
+        if len(valid) >= 3:
+            return _ev(FULL, f"file:{rel} ({len(valid)} cases)")
+        if entries:
+            partial = partial or (rel, len(valid))
+    if partial:
+        return _ev(PARTIAL, f"file:{partial[0]} ({partial[1]} valid cases)", "fewer than 3 cases with prompt + assertions")
+    return NONE, ""
+
+
+def _e2(p):
+    partial = None
+    for rel, text in p.named(r"baseline", {".md", ".txt", ".json", ".csv"}):
+        vals = [m.group(0) for line in text.splitlines() if not _has_placeholder(line)
+                for m in METRIC_VALUE_RE.finditer(line)]
+        if len(vals) >= 2:
+            return _ev(FULL, f"file:{rel} ({len(vals)} measured values)")
+        if len(text.strip()) >= MIN_EVIDENCE_BYTES:
+            partial = partial or rel
+    if partial:
+        return _ev(PARTIAL, f"file:{partial}", "baseline has no measured values yet")
+    return NONE, ""
+
+
+def _e3(p):
+    partial = None
+    for rel, text in p.named(r"gate", {".md", ".txt", ".log", ".json", ".jsonl"}):
+        recs = [l for l in text.splitlines() if re.search(r"\d{4}-\d{2}-\d{2}", l) and GATE_VERDICT_RE.search(l)]
+        if recs:
+            return _ev(FULL, f"file:{rel} ({len(recs)} dated decisions)")
+        if len(text.strip()) >= MIN_EVIDENCE_BYTES:
+            partial = partial or rel
+    if partial:
+        return _ev(PARTIAL, f"file:{partial}", "gate exists but no dated decision is recorded")
+    return NONE, ""
+
+
+# (code, group, weight, [(id, points, check_fn, desc)])
 CHECK_GROUPS = [
     ("A", "Reliability", 25, [
-        ("A1", 8, ["idempotency"], "幂等键(idempotency key)存在"),
-        ("A2", 7, ["idempotency", "tests"], "重复触发防护(幂等测试/查重)"),
-        ("A3", 10, ["monitor", "alert"], "静默失败防护(monitor/alert 路径)"),
+        ("A1", 8, _a1, "幂等键:STATE.md 有真实键 + 代码读取"),
+        ("A2", 7, _a2, "重复触发防护:幂等测试且调用项目代码"),
+        ("A3", 10, _a3, "静默失败防护:告警配置 + 发送告警的代码"),
     ]),
     ("B", "Observability", 20, [
-        ("B1", 8, ["runs.log", "monitor"], "运行记录留存"),
-        ("B2", 7, ["monitor", "error", "recovery"], "失败可见(失败记录/告警)"),
-        ("B3", 5, ["METRICS", "metrics"], "指标定义与采集"),
+        ("B1", 8, _b1, "运行记录:≥3 条可解析的运行记录"),
+        ("B2", 7, _b2, "失败可见:至少一条失败被记录下来"),
+        ("B3", 5, _b3, "指标:≥3 个指标且有实测值"),
     ]),
     ("C", "Recoverability", 20, [
-        ("C1", 6, ["STATE.md"], "状态文件存在(先读后写)"),
-        ("C2", 8, ["checkpoint", "recovery"], "检查点/断点续跑"),
-        ("C3", 6, ["rollback", "ROLLBACK", "DEPLOY"], "回滚预案"),
+        ("C1", 6, _c1, "状态文件:STATE.md 有真实的 Last run"),
+        ("C2", 8, _c2, "断点续跑:恢复路径被测试覆盖"),
+        ("C3", 6, _c3, "回滚:≥3 步预案 + 快照/备份机制"),
     ]),
     ("D", "Quality", 20, [
-        ("D1", 6, ["schema.json"], "输出 schema 契约"),
-        ("D2", 8, ["checker", "Checker", "verify", "verifier"], "独立验证角色"),
-        ("D3", 6, ["red-flags"], "红线清单"),
+        ("D1", 6, _d1, "输出契约:合法 JSON Schema 且被引用"),
+        ("D2", 8, _d2, "独立验证:checker 与 maker 提示词分离"),
+        ("D3", 6, _d3, "红线清单:≥3 条具体规则"),
     ]),
     ("E", "Evolution", 15, [
-        ("E1", 6, ["regression.json", "test-prompts.json"], "反测集"),
-        ("E2", 5, ["BASELINE", "METRICS"], "基线与指标数据"),
-        ("E3", 4, ["GATE", "gate"], "改动过闸记录"),
+        ("E1", 6, _e1, "反测集:≥3 条含 prompt + assertions"),
+        ("E2", 5, _e2, "基线:有实测数值"),
+        ("E3", 4, _e3, "过闸记录:有带日期的判定"),
     ]),
 ]
+
+RECOMMEND = {
+    "A1": "hpp add cron-production", "A2": "hpp add cron-production",
+    "A3": "hpp add cron-production", "B1": "hpp add cron-production",
+    "B2": "hpp add cron-production", "B3": "hpp add regression-suite",
+    "C1": "hpp add checkpoint", "C2": "hpp add checkpoint",
+    "C3": "hpp add regression-suite",
+    "D1": "hpp add maker-checker", "D2": "hpp add maker-checker",
+    "D3": "hpp add maker-checker",
+    "E1": "hpp add regression-suite", "E2": "hpp add regression-suite",
+    "E3": "hpp add regression-suite",
+}
+
+
+def run_audit(root: Path) -> dict:
+    """Score `root`. Pure function of the directory contents."""
+    p = _Project(root)
+    checks, total = [], 0.0
+    for _code, gname, weight, items in CHECK_GROUPS:
+        got = full = 0.0
+        for cid, pts, fn, desc in items:
+            try:
+                level, where = fn(p)
+            except Exception as e:  # a broken artifact must not crash the gate
+                level, where = NONE, f"check error: {type(e).__name__}"
+            awarded = pts * _LEVEL_FACTOR[level]
+            got += awarded
+            full += pts
+            checks.append({
+                "id": cid, "group": gname, "points": pts, "awarded": awarded,
+                "level": level, "hit": awarded > 0, "evidence": where, "desc": desc,
+            })
+        total += got / full * weight if full else 0
+    score = round(total)
+    grade = ("Production Ready" if score >= 85
+             else "Needs Hardening" if score >= 60 else "Prototype")
+    return {
+        "project": str(root),
+        "model": CHECK_VERSION,
+        "score": score,
+        "grade": grade,
+        "checks": checks,
+        "missing": [c["id"] for c in checks if c["level"] == NONE],
+        "partial": [c["id"] for c in checks if c["level"] == PARTIAL],
+    }
+
 
 BAR = "█"
 EMPTY = "░"
@@ -389,124 +894,55 @@ MIN_EVIDENCE_BYTES = 40
 
 def cmd_audit(args) -> int:
     """
-    Audit production readiness.
+    Audit production readiness (scoring model v2, see run_audit()).
 
-    Evidence must be *content*, not just a file name: a 0-byte file called
-    `monitor.md` is not a monitor. Each check reports where its evidence came
-    from so the score can be re-derived by hand.
+    Every check parses an artifact; prose that merely *names* a pattern earns
+    nothing. Each check reports where its evidence came from so the score can
+    be re-derived by hand.
     """
     root = Path(args.project).resolve()
     if not root.exists():
         print(f"project dir not found: {root}")
         return 1
 
-    # Index file contents once (skip VCS / dependency noise).
-    blobs = []
-    for f in sorted(root.rglob("*")):
-        if not f.is_file():
-            continue
-        if any(part in (".git", "node_modules", "__pycache__", ".venv", "site") for part in f.parts):
-            continue
-        rel = f.relative_to(root).as_posix()
-        try:
-            blobs.append((rel, f.read_text(encoding="utf-8", errors="replace")))
-        except OSError:
-            blobs.append((rel, ""))
-
-    evidence_cache = {}
-
-    def evidence(kws) -> tuple[bool, str]:
-        """Return (found, where). Filename hits need content; content hits scan text."""
-        cache_key = tuple(kws)
-        if cache_key in evidence_cache:
-            return evidence_cache[cache_key]
-
-        found, where = False, ""
-        for kw in kws:
-            k = kw.lower()
-            for rel, text in blobs:
-                if k in rel.lower() and len(text.strip()) >= MIN_EVIDENCE_BYTES:
-                    found, where = True, f"file:{rel}"
-                    break
-            if found:
-                break
-            for rel, text in blobs:
-                if k in text.lower():
-                    found, where = True, f"content:{rel}"
-                    break
-            if found:
-                break
-
-        evidence_cache[cache_key] = (found, where)
-        return found, where
-
-    results = []
-    total = 0
-    missing = []  # (check_id, group_name, desc)
-    for code, gname, weight, checks in CHECK_GROUPS:
-        got, full = 0, 0
-        for cid, pts, kws, desc in checks:
-            full += pts
-            ok, where = evidence(kws)
-            if ok:
-                got += pts
-            else:
-                missing.append((cid, gname, desc))
-            results.append({
-                "id": cid, "group": gname, "points": pts,
-                "hit": ok, "evidence": where, "desc": desc,
-            })
-        dim = round(got / full * weight) if full else 0
-        total += dim
-
-    grade = ("Production Ready" if total >= 85
-             else "Needs Hardening" if total >= 60 else "Prototype")
+    payload = run_audit(root)
+    total = payload["score"]
 
     if getattr(args, "json", False):
-        print(json.dumps({
-            "project": str(root),
-            "score": total,
-            "grade": grade,
-            "checks": results,
-            "missing": [c for c, _, _ in missing],
-        }, ensure_ascii=False, indent=2))
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
         print("╔══════════════════════════╗")
         print("║ Production Readiness     ║")
         print("╚══════════════════════════╝")
-        for code, gname, weight, checks in CHECK_GROUPS:
-            dim = round(
-                sum(r["points"] for r in results if r["group"] == gname and r["hit"])
-                / sum(r["points"] for r in results if r["group"] == gname)
-                * weight
-            )
-            print(f"{gname:<16} {bar(dim / weight * 100)} {dim}")
-        print(f"\nScore: {total}/100")
-        print(f"Grade: {grade}")
+        for _code, gname, weight, _items in CHECK_GROUPS:
+            rows = [c for c in payload["checks"] if c["group"] == gname]
+            got = sum(c["awarded"] for c in rows)
+            full = sum(c["points"] for c in rows)
+            dim = round(got / full * weight) if full else 0
+            print(f"{gname:<16} {bar(got / full * 100 if full else 0)} {dim}")
+        print(f"\nScore: {total}/100   (model v{payload['model']})")
+        print(f"Grade: {payload['grade']}")
 
+        marks = {FULL: "✓", PARTIAL: "◐", NONE: "✗"}
         if getattr(args, "verbose", False):
             print("\nEvidence:")
-            for r in results:
-                mark = "✓" if r["hit"] else "✗"
-                src = r["evidence"] or "—"
-                print(f"  {mark} {r['id']:<3} {r['desc']}  [{src}]")
+            for c in payload["checks"]:
+                print(f"  {marks[c['level']]} {c['id']:<3} {c['desc']}  [{c['evidence'] or '—'}]")
 
+        weak = [c for c in payload["checks"] if c["level"] != FULL]
+        missing = [c for c in weak if c["level"] == NONE]
+        partial = [c for c in weak if c["level"] == PARTIAL]
         if missing:
             print("\nMissing evidence:")
-            for cid, gname, desc in missing:
-                print(f"  {cid} [{gname}] {desc}")
+            for c in missing:
+                print(f"  {c['id']} [{c['group']}] {c['desc']}")
+        if partial:
+            print("\nPartial evidence (half points):")
+            for c in partial:
+                print(f"  {c['id']} [{c['group']}] {c['desc']} — {c['evidence']}")
+        if weak:
             print("\nRecommended:")
-            recs = set()
-            for cid, _, _ in missing:
-                if cid in ("D1", "D2", "D3"):
-                    recs.add("hpp add maker-checker")
-                if cid in ("A3", "B1", "B2", "A1", "A2"):
-                    recs.add("hpp add cron-production")
-                if cid in ("C1", "C2"):
-                    recs.add("hpp add checkpoint")
-                if cid in ("E1", "E2", "E3"):
-                    recs.add("hpp add regression-suite")
-            for r in sorted(recs):
+            for r in sorted({RECOMMEND[c["id"]] for c in weak if c["id"] in RECOMMEND}):
                 print(f"  {r}")
 
     threshold = getattr(args, "fail_under", 0) or 0

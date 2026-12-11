@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### 🧮 一句「我们没有」能拿 100 分，于是审计改成只认产物
+
+`hpp audit` v1 的每一项都是「关键词在任意文件里出现过」。实测：只有一行 README「本项目暂无 idempotency、没有 monitor、无 checkpoint、无 rollback……」的项目得 **100/100 Production Ready**——否认一个模式的句子和实现它的代码得分一样。README 推荐别人拿 `fail-under: 85` 当门禁，这个门其实拦不住任何东西。
+
+- **评分模型 v2.0**（`audit/scoring/readiness-score.md`）：15 项检查全部改为解析产物——STATE.md 段落与真实幂等键、可解析的运行记录、带实测值的指标表、合法且被引用的 JSON Schema、含 assertions 的反测条目、调用了项目代码的测试。散文一律 0 分。
+- **三档判定**：full / partial（半分）/ none。规范里早就写了「部分证据给一半」，v1 从没实现。
+- **占位符不算数据**：`{...}`、`(填)`、`__`、`☐`、`TODO`——`hpp init` 出来的骨架现在是 3 分（basic-agent），而不是靠模板文件名刷到的分数。
+- **空测试降级**：不 import、不运行项目代码的测试只给半分。`starter-kits/cron-production/tests/test_idempotency.py` 就是这样一个永远会过的测试，审计现在会指出来。
+- **JSON 输出**新增 `model`、每项的 `level` / `awarded`、顶层 `partial`；`hit` / `missing` 保留原语义，`gate_summary.py` 兼容新旧两种报告并单列「Partial evidence」。
+- 实测对照：否认型 README 100 → 0；12 个塞满关键词的文件 → 8；结构完整的示例项目 → 100；本仓库自审 80（Needs Hardening——它是模式库，不是一个在跑的 agent，这个分数是诚实的）。
+
 ## v2.5.4 (2026-10-18)
 
 ### 🏷️ 发布一直是手工的，于是它停了

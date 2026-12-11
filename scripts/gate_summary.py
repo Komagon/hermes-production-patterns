@@ -34,14 +34,24 @@ def bar(pct: float) -> str:
     return BAR_FULL * filled + BAR_EMPTY * (10 - filled)
 
 
+def _awarded(c: dict) -> float:
+    """Points earned. Model v2 reports `awarded` (partial = half); v1 only `hit`."""
+    if "awarded" in c:
+        return c["awarded"]
+    return c["points"] if c["hit"] else 0
+
+
+def _num(x: float) -> str:
+    return str(int(x)) if float(x).is_integer() else f"{x:.1f}"
+
+
 def render(payload: dict) -> str:
     checks = payload.get("checks") or []
     groups = {}
     for c in checks:
         g = groups.setdefault(c["group"], {"hit": 0, "full": 0})
         g["full"] += c["points"]
-        if c["hit"]:
-            g["hit"] += c["points"]
+        g["hit"] += _awarded(c)
 
     score = payload.get("score", 0)
     grade = payload.get("grade", "?")
@@ -57,13 +67,19 @@ def render(payload: dict) -> str:
     ]
     for name, g in groups.items():
         got = round(g["hit"] / g["full"] * 100) if g["full"] else 0
-        lines.append(f"| {name} | {bar(got)} {g['hit']}/{g['full']} |")
+        lines.append(f"| {name} | {bar(got)} {_num(g['hit'])}/{g['full']} |")
 
     missing = [c for c in checks if not c["hit"]]
     if missing:
         lines += ["", "**Missing evidence**", "", "| id | Dimension | What is missing |", "|:---|:---|:---|"]
         for c in missing:
             lines.append(f"| `{c['id']}` | {c['group']} | {c['desc']} |")
+
+    partial = [c for c in checks if c.get("level") == "partial"]
+    if partial:
+        lines += ["", "**Partial evidence** (half points)", "", "| id | Dimension | Found · gap |", "|:---|:---|:---|"]
+        for c in partial:
+            lines.append(f"| `{c['id']}` | {c['group']} | {c['evidence']} |")
 
     hit = [c for c in checks if c["hit"]]
     if hit:
