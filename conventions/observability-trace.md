@@ -12,7 +12,7 @@ metadata:
     related_skills: [error-compact-pattern, state-file-pattern, data-driven-optimization]
 hpp_category: observability
 hpp_en: "Structured decision traces: why, confidence, alternatives."
-hpp_maturity: L1
+hpp_stage: L1
 hpp_complexity: medium
 hpp_reliability: medium
 hpp_capability: skills

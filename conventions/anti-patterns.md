@@ -13,7 +13,7 @@ metadata:
 migration: "v1.0.0到v1.2.0新增反模式10事后加载技能/11过度确认/12死马当活马医/13纯提示词约束(规则写两遍,借鉴harness工程)"
 hpp_category: guide
 hpp_en: "A catalogue of production anti-patterns and their fixes."
-hpp_maturity: L1
+hpp_stage: L1
 hpp_complexity: low
 hpp_reliability: medium
 hpp_capability: docs

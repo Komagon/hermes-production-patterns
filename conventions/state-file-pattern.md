@@ -13,7 +13,7 @@ metadata:
 migration: "v1.1.1 → v1.2.0:新增「保留期」小节(冷热两层幂等键,清理不影响去重);v1.1.0 → v1.1.1:新增「变更收据(Change Receipt)」章节(借鉴 LunarResearcher harness engineering;run 结束时收敛 state+evidence+unresolved risk 三件套,给人类审 + 给下次 session 起跑)"
 hpp_category: state
 hpp_en: "Cross-run memory: read before run, write after every step."
-hpp_maturity: L2
+hpp_stage: L2
 hpp_complexity: low
 hpp_reliability: high
 hpp_capability: files

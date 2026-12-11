@@ -147,7 +147,11 @@ def parse_meta(text: str) -> dict:
         "related": [s.strip() for s in rel.group(1).split(",")] if rel else [],
         # --- V2 扩展键（全部可选，缺省安全, §36 元数据增强路径） ---
         "hpp_category": (grab("hpp_category") or "meta").lower(),
-        "maturity": grab("hpp_maturity"),
+        # Two separate axes, previously both labelled "Maturity" on the site:
+        #   maturity  — how proven the pattern is (battle-tested/beta/experimental)
+        #   stage     — earliest agent stage to adopt it (L1/L2/L3)
+        "maturity": grab("maturity"),
+        "stage": grab("hpp_stage") or grab("hpp_maturity"),
         "complexity": grab("hpp_complexity"),
         "reliability": grab("hpp_reliability"),
         "capability": grab("hpp_capability"),
@@ -225,7 +229,7 @@ def decision_blocks(stem: str, meta: dict):
         f"{esc(label)} PATTERN</p>\n\n"
     )
     rows = []
-    for k, key in (("Maturity", "maturity"), ("Complexity", "complexity"),
+    for k, key in (("Maturity", "maturity"), ("Stage", "stage"), ("Complexity", "complexity"),
                    ("Reliability", "reliability"), ("Hermes", "capability")):
         v = meta.get(key)
         if v:
@@ -563,6 +567,8 @@ def pattern_card(stem: str, meta: dict, base: str, featured: bool = False) -> st
     cls = "hpp-card hpp-pcard hpp-reveal" + (" hpp-pcard--featured" if featured else "")
     cap = f'<span class="hpp-chip">HERMES · {esc(meta["capability"])}</span>' if meta.get("capability") else ""
     mat = f'<span class="hpp-chip">{esc(meta["maturity"])}</span>' if meta.get("maturity") else ""
+    if meta.get("stage"):
+        mat += f'<span class="hpp-chip">STAGE {esc(meta["stage"])}</span>'
     return (
         f'<div class="{cls}" style="--hpp-cat:var(--hpp-cat-{cat})" data-cat="{cat}" data-search="{esc(card_search_blob(stem, meta))}">'
         f'<p class="hpp-kicker cat-{cat}"><span class="hpp-kicker__dot"></span>{esc(CAT_LABEL.get(cat, cat.upper()))}</p>'
@@ -957,7 +963,7 @@ hide:
 <section class="hpp-sec hpp-finale">
   <p class="hpp-kicker" class="hpp-center">START TODAY</p>
   <h2 class="hpp-sec__title">BUILD AGENTS THAT SURVIVE PRODUCTION.</h2>
-  <p class="hpp-sec__sub" style="margin:0 auto 2rem">clone 仓库即可把全部 15 条公约装进你的 Hermes。</p>
+  <p class="hpp-sec__sub" style="margin:0 auto 2rem">clone 仓库即可把全部 {len(conv_metas)} 条公约装进你的 Hermes。</p>
   <div class="hpp-ctas">
     <a class="hpp-btn hpp-btn--primary" href="{base}/readme/">GET STARTED</a>
     <a class="hpp-btn" href="{REPO_URL}">STAR ON GITHUB ★</a>

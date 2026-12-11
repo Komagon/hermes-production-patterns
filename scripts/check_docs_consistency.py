@@ -92,12 +92,20 @@ kits = sorted(p for p in (ROOT / "starter-kits").iterdir() if p.is_dir())
 check_count("starter kits", len(kits), [
     ("README.md", r"(\d+)\s*个\s*Starter Kits"),
     ("README.en.md", r"(?<![\d.])(\d+)\s+Starter Kits"),
+    ("AGENTS.md", r"(\d+)\s*个可复制骨架"),
 ])
+
+# AGENTS.md is what an agent reads first; a wrong count there misroutes it.
+stacks = [p for p in (ROOT / "stacks").glob("*.md") if p.name != "index.md"]
+check_count("stacks", len(stacks), [("AGENTS.md", r"(\d+)\s*个官方组合")])
+recipes = [p for p in (ROOT / "recipes").glob("*.md") if p.name != "index.md"]
+check_count("recipes", len(recipes), [("AGENTS.md", r"(\d+)\s*个完整方案")])
 
 prompts = json.loads(read("test-prompts.json"))
 check_count("test prompts", len(prompts), [
     ("README.md", r"(\d+)\s*条回归反测提示词"),
     ("README.en.md", r"(?<![\d.])(\d+)\s+regression test prompts"),
+    ("AGENTS.md", r"test-prompts\.json`\s*\((\d+)\s*条"),
 ])
 
 # Version must agree across package.json, CHANGELOG and git tags.
@@ -141,6 +149,68 @@ if missing:
         fail(f"frontmatter: {m_}")
 else:
     ok(f"frontmatter complete for {len(conv)} conventions")
+
+# One maturity field, one stage field — and the README tables follow them.
+#
+# There used to be two frontmatter keys that both rendered as "Maturity":
+# `maturity` (how proven: battle-tested/beta/experimental) and `hpp_maturity`
+# (which agent stage: L1/L2/L3). The second is now `hpp_stage`; the README
+# emoji tables are checked against `maturity` so they cannot drift again.
+MATURITY_VALUES = {"battle-tested", "beta", "experimental"}
+STAGE_VALUES = {"L1", "L2", "L3"}
+MATURITY_EMOJI = {"🟢": "battle-tested", "🟡": "beta", "🔵": "experimental"}
+
+fm_maturity = {}
+problems = []
+for p in conv:
+    fm = re.match(r"\A---\n(.*?)\n---\n", p.read_text(encoding="utf-8"), re.S)
+    if not fm:
+        continue
+    body = fm.group(1)
+    mat = re.search(r"^maturity:\s*(\S+)", body, re.M)
+    stage = re.search(r"^hpp_stage:\s*(\S+)", body, re.M)
+    if re.search(r"^hpp_maturity:", body, re.M):
+        problems.append(f"{p.name}: `hpp_maturity` was renamed to `hpp_stage`")
+    if mat and mat.group(1) not in MATURITY_VALUES:
+        problems.append(f"{p.name}: maturity {mat.group(1)!r} not in {sorted(MATURITY_VALUES)}")
+    if not stage:
+        problems.append(f"{p.name}: missing hpp_stage (L1/L2/L3)")
+    elif stage.group(1) not in STAGE_VALUES:
+        problems.append(f"{p.name}: hpp_stage {stage.group(1)!r} not in {sorted(STAGE_VALUES)}")
+    if mat:
+        fm_maturity[p.stem] = mat.group(1)
+if problems:
+    for pr in problems:
+        fail(f"maturity/stage: {pr}")
+else:
+    ok(f"maturity + hpp_stage valid for {len(conv)} conventions")
+
+for doc in ("README.md", "README.en.md"):
+    table = {}
+    for line in read(doc).splitlines():
+        if not line.lstrip().startswith("|"):
+            continue
+        m = re.search(r"conventions/([\w-]+)\.md", line)
+        emoji = [e for e in MATURITY_EMOJI if e in line]
+        if m and len(emoji) == 1:
+            table[m.group(1)] = MATURITY_EMOJI[emoji[0]]
+    drift = [f"{s}: {doc} says {v}, frontmatter says {fm_maturity.get(s)}"
+             for s, v in sorted(table.items()) if fm_maturity.get(s) != v]
+    absent_rows = sorted(set(fm_maturity) - set(table))
+    for d in drift:
+        fail(f"maturity table: {d}")
+    for s in absent_rows:
+        fail(f"maturity table: {doc} has no row for conventions/{s}.md")
+    if not drift and not absent_rows:
+        ok(f"{doc} maturity table matches frontmatter ({len(table)} rows)")
+
+# Generated pages must derive counts, not hardcode them: the site said
+# 「全部 15 条公约」 for months after the 16th was added.
+hardcoded = re.findall(r"\d+\s*条公约|\d+\s+conventions", read("scripts/build_docs.py"))
+if hardcoded:
+    fail(f"scripts/build_docs.py hardcodes a convention count: {hardcoded}")
+else:
+    ok("site templates derive the convention count")
 
 # Files the project promises to ship. A missing one is a broken promise, not a
 # missing file: SECURITY.md is referenced from the repo's own threat model, and

@@ -12,7 +12,7 @@ metadata:
     related_skills: [maker-checker, state-file-pattern, control-flow-separation, error-compact-pattern, skill-evolution, checkpoint-pattern]
 hpp_category: guide
 hpp_en: "When to combine which conventions into a production stack."
-hpp_maturity: L1
+hpp_stage: L1
 hpp_complexity: low
 hpp_reliability: medium
 hpp_capability: docs
@@ -125,13 +125,15 @@ maturity: experimental
                    └────────────────┘
 ```
 
-## 按成熟度分级（L1→L3）的推荐组合
+## 按 Agent 阶段（L1→L3）的推荐组合
+
+> L1/L2/L3 是 **Agent 阶段**(`hpp_stage`:人触发 → 定时自主 → 长期进化),不是模式本身的验证成熟度(`maturity`:🟢 battle-tested / 🟡 beta / 🔵 experimental)。两者是两条独立的轴。
 
 | 级别 | 必须装的 convention | 行为 |
 |:---:|:---|:---|
-| L1 🟢 | state-file-pattern | 只读、仅报告、人类决策 |
-| L2 🟡 | + maker-checker + error-compact | 草稿 + 人工批准、有错误处理 |
-| L3 🔴 | + control-flow-separation + skill-evolution | 自动执行、自愈、持续优化 |
+| L1 | state-file-pattern | 只读、仅报告、人类决策 |
+| L2 | + maker-checker + error-compact | 草稿 + 人工批准、有错误处理 |
+| L3 | + control-flow-separation + skill-evolution | 自动执行、自愈、持续优化 |
 | 🧩 Graph | + checkpoint-pattern + graph-executor | 多节点编排、断点续跑、R1→R5 流水线 |
 
 ## 反组合（不要这样用）

@@ -12,7 +12,7 @@ metadata:
     related_skills: [secret-management, state-file-pattern, error-compact-pattern]
 hpp_category: security
 hpp_en: "PII redaction, retention periods, and auto-cleanup for agent state."
-hpp_maturity: L1
+hpp_stage: L1
 hpp_complexity: medium
 hpp_reliability: high
 hpp_capability: memory

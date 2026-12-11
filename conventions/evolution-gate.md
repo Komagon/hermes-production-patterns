@@ -12,7 +12,7 @@ metadata:
     related_skills: [maker-checker, data-driven-optimization, skill-evolution, memory-os-pattern, state-file-pattern]
 hpp_category: quality
 hpp_en: "G1-G5 weighted gate before any skill evolution ships."
-hpp_maturity: L3
+hpp_stage: L3
 hpp_complexity: high
 hpp_reliability: high
 hpp_capability: skills

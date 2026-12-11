@@ -40,7 +40,8 @@
 - ✅ 有明确的「核心原则」段落
 - ✅ 有 Before/After 对比（适用时）
 - ✅ 语言中英皆可
-- ✅ frontmatter 包含 `maturity` 字段（`battle-tested` / `beta` / `experimental`）
+- ✅ frontmatter 包含 `maturity` 字段（`battle-tested` / `beta` / `experimental`）——这是**唯一**的成熟度字段，README 表格里的 🟢🟡🔵 由 CI 对照它校验
+- ✅ frontmatter 包含 `hpp_stage` 字段（`L1` / `L2` / `L3`）：最早应在哪个 Agent 阶段采用该模式。它不是成熟度，别和 `maturity` 混用
 
 **battle-tested 额外要求**：
 - ✅ 在生产环境中验证过（不接受纯理论设计）

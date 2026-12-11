@@ -12,7 +12,7 @@ metadata:
     related_skills: [control-flow-separation, human-escalation, observability-trace, data-driven-optimization, evolution-gate, anti-patterns]
 hpp_category: governance
 hpp_en: "Separate the judgment from the permission from the action."
-hpp_maturity: L2
+hpp_stage: L2
 hpp_complexity: medium
 hpp_reliability: high
 hpp_capability: terminal

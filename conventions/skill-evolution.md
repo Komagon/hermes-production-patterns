@@ -13,7 +13,7 @@ metadata:
 migration: "v1.2.0 → v1.3.0:新增「回归反测集」章节(借鉴 dao-skill test-prompts.json);v1.3.0 → v1.3.1:澄清反测覆盖范围(14 个行为契约技能,capability-map 豁免)与运行范围(升级跑映射条目/发版跑全量/失败处置);v1.3.1 → v1.3.2:反测集补硬门禁判定纪律(N/A 与验证失败分离/横切技能强制门禁/分数封顶,借鉴 iFixAi);v1.3.2 → v1.3.3:新增变更后自动验证强制 hook(改 skill 必跑 ①routing_check+capability_probe ②反向引用 grep ③反测,缺项不结项);v1.3.3 → v1.3.4:反测新增机械跑法 scripts/run_regression.py(判定 fail-closed,INCONCLUSIVE 只认运行前写好的 sentinel)"
 hpp_category: evolution
 hpp_en: "Evolve skills v1 to v2 without breaking current users."
-hpp_maturity: L2
+hpp_stage: L2
 hpp_complexity: medium
 hpp_reliability: medium
 hpp_capability: skills

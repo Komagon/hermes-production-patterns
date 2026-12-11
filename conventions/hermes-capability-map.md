@@ -12,7 +12,7 @@ metadata:
     related_skills: [cron-job-pattern, maker-checker, state-file-pattern, control-flow-separation, skill-evolution, secret-management, decision-contract]
 hpp_category: guide
 hpp_en: "Map every Hermes capability to the right pattern."
-hpp_maturity: L1
+hpp_stage: L1
 hpp_complexity: low
 hpp_reliability: medium
 hpp_capability: docs

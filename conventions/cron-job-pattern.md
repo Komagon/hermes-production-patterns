@@ -13,7 +13,7 @@ metadata:
 migration: "v1.1.0 → v1.1.1:新增「该不该自动化:频率×可逆性遴选」章节(借鉴 polydao loop engineering;频率/可验证/可逆三条门槛,反例:发消息/支付/发布/发邮件)"
 hpp_category: automation
 hpp_en: "Idempotent, dedup-safe, silent-failure-proof scheduling."
-hpp_maturity: L2
+hpp_stage: L2
 hpp_complexity: medium
 hpp_reliability: high
 hpp_capability: cron

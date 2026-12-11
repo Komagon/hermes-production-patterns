@@ -12,7 +12,7 @@ metadata:
     related_skills: [state-file-pattern, cron-job-pattern, maker-checker]
 hpp_category: reliability
 hpp_en: "Namespace isolation and resource locks for parallel agents."
-hpp_maturity: L1
+hpp_stage: L1
 hpp_complexity: high
 hpp_reliability: medium
 hpp_capability: delegate

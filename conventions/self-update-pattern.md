@@ -12,7 +12,7 @@ metadata:
     related_skills: [state-file-pattern, error-compact-pattern, checkpoint-pattern, anti-patterns]
 hpp_category: evolution
 hpp_en: "Safe agent self-update: backup, verify, roll back."
-hpp_maturity: L3
+hpp_stage: L3
 hpp_complexity: high
 hpp_reliability: medium
 hpp_capability: skills

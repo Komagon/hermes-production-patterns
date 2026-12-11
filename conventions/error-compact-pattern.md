@@ -12,7 +12,7 @@ metadata:
     related_skills: [state-file-pattern, control-flow-separation]
 hpp_category: reliability
 hpp_en: "Compress failures so context never explodes."
-hpp_maturity: L3
+hpp_stage: L3
 hpp_complexity: low
 hpp_reliability: high
 hpp_capability: context
