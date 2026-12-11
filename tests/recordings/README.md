@@ -26,3 +26,19 @@ python scripts/run_regression.py --backend command \
 - 某条 prompt 改过 → 它的录制过期 → 判 FAIL,需要重录这一条(`--only <id> --record tests/recordings`,清单会合并)
 - 新增条目没有录制 → 判 FAIL
 - 第一次提交录制后,把 `.github/workflows/ci.yml` 里的 `REQUIRE_BEHAVIOR_EVIDENCE` 改成 `"true"`,之后录制缺失也会让 CI 变红
+
+## LLM 判定(可选)
+
+关键词判定只认字面;同义改写(「每做完一步就落盘」vs 断言「每步写入」)会被判 FAIL。可以在录制时同时录 LLM 判定:
+
+```bash
+# 1. 先校准评审模型,两侧都 ≥95% 才算可用(退出码 0)
+python scripts/llm_judge.py calibrate --judge-backend anthropic --judge-model <评审模型>
+
+# 2. 录答案的同时录判定(评审模型要和被测模型不同)
+python scripts/run_regression.py --backend command --command "hermes run --prompt {prompt}" \
+    --system-file AGENTS.md --record tests/recordings \
+    --judge both --judge-backend anthropic --judge-model <评审模型>
+```
+
+判定写进 `JUDGMENTS.json`(按 评审身份 + rubric 版本 + 条目 + 答案 的 sha256 缓存原始回复)。CI 发现它就用 `--judge both --judge-backend replay` 重判,不调模型;任何答案或条目改动都会让对应判定失效 → FAIL,需要重录。报告里的「Judge disagreements」表就是两种判定意见不一的条目,人工看过后的结论可以用来改断言词或改 rubric。

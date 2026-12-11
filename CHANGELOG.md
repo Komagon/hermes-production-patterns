@@ -47,6 +47,12 @@
 - **数量与表格由 CI 保证**:README 两份成熟度表逐行对照 frontmatter;AGENTS.md 里的条目/骨架/组合/方案数对照实际文件;站点首页不再写死「15 条公约」。
 - **AGENTS.md 改成路由表**:「上下文预算」列出大文件的读法,「任务路由」按症状指到公约(原来有 5 条公约从这里找不到,包括 budget-guardrail),「维护本仓库」给出改什么读什么跑什么。`tests/test_agents_md.py` 检查路径存在、每条公约有路由、文件 ≤ 8KB、>40KB 的文件必须登记读法。AGENTS.md 也是行为回归的系统提示,这一改会影响回归结果。
 
+### ⚖️ LLM-as-judge(可选,默认关闭)
+
+- 新增 `scripts/llm_judge.py`:每条 assertion → MUST、每条 forbidden → MUST_NOT 的**二值 rubric**,不打分。MUST 必须附回答中**逐字存在**的引文,由代码核对;回复无法解析、漏条目、后端报错一律 FAIL;被评审的回答放进随机标签区块,区块内的指令视为数据。
+- `run_regression.py --judge keyword|llm|both`:默认 `keyword` 不变;`both` 需两者都 PASS,分歧单列进报告。判定按 sha256 缓存进 `JUDGMENTS.json`,`--judge-backend replay` 离线重判;CI 发现录制里有 `JUDGMENTS.json` 就自动启用。
+- `llm_judge.py calibrate`:拿标准答案(应 PASS)、推荐 forbidden 的答案和含注入的空洞答案(应 FAIL)测评审,两侧 ≥95% 才算可当门禁。
+
 ### ⚠️ 不兼容 / 需要手动处理
 
 - 自定义公约的 frontmatter 若用了 `hpp_maturity`,改成 `hpp_stage`(`check_docs_consistency.py` 会报错)。

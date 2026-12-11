@@ -288,8 +288,14 @@ jobs:
             echo "::warning title=Behavior unverified::$msg"
             exit 0
           fi
+          judge=""
+          # If LLM judgments were recorded with the answers, replay them too:
+          # PASS then needs both judges, and every disagreement is listed.
+          if [ -f tests/recordings/JUDGMENTS.json ]; then
+            judge="--judge both --judge-backend replay"
+          fi
           python scripts/run_regression.py --backend replay \
-            --recordings tests/recordings --require-manifest \
+            --recordings tests/recordings --require-manifest $judge \
             --report BEHAVIOR_REPORT.md --json BEHAVIOR_REPORT.json
 
       - name: Upload report

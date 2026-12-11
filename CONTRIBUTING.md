@@ -80,6 +80,8 @@ python scripts/run_regression.py --backend command \
 
 判定是 **fail-closed** 的：后端没返回、返回空、或条目没有 assertions 都判 `FAIL`，**不会算成通过**——这一点比通过率本身更重要。只有运行前就在条目里写好 `"na": "<sentinel>"` 的才记 `INCONCLUSIVE`，且不计入已验证数。报告写在 `BEHAVIOR_REPORT.md`（已在 `.gitignore` 里，不要提交）。
 
+**LLM 判定**（`scripts/llm_judge.py`，可选）：用 `--judge both` 时 PASS 需要关键词判定和 LLM 判定同时通过，分歧写进报告。LLM 评审先跑 `python scripts/llm_judge.py calibrate` 校准；它的 MUST 条目必须附回答里逐字存在的引文，代码会核对。设计说明见该文件开头。
+
 ## 本地校验（提交前跑一遍）
 
 工具链本身有测试，改 `cli/hpp.py` 或 `scripts/` 下任何脚本都要先让它们保持全绿：

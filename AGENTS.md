@@ -52,6 +52,7 @@
 | 要改 | 读 | 改完跑 |
 |:---|:---|:---|
 | 回归判定逻辑 | `scripts/run_regression.py` 的 `judge` | `python -m pytest tests/test_run_regression.py tests/test_golden_self_check.py` |
+| LLM 判定 | `scripts/llm_judge.py`(开头的设计说明) | `python -m pytest tests/test_llm_judge.py` |
 | 回归条目 | `test-prompts.json` 中对应 `id` | 同上;`expected` 必须能过自己的条目 |
 | 审计打分 | `cli/hpp.py` 的 `run_audit`、`audit/scoring/readiness-score.md` | `python -m pytest tests/test_hpp_audit.py` |
 | 安装到 Hermes | `cli/hpp_install.py` | `python -m pytest tests/test_hpp_install.py` |
